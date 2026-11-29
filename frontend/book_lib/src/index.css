@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/* Folio design tokens — taken from Figma frames 2:2 (landing) and 5:2 (library). */
+@theme {
+  /* Palette */
+  --color-paper: #f9f7f1;   /* page background, text on dark buttons */
+  --color-forest: #183e34;  /* primary text, primary buttons, classics panel */
+  --color-muted: #68736a;   /* secondary text */
+  --color-rule: #daddd1;    /* dividers, input borders */
+  --color-sage: #e8ecdd;    /* hero blob, active filter row */
+  --color-mist: #eef0e6;    /* benefits strip, filter tip card */
+  --color-lime: #d8eaad;    /* classics eyebrow + "Start reading" button */
+  --color-fog: #d8dfd3;     /* classics body text */
+  --color-cream: #f2edd9;   /* classics quote text */
+  --color-moss: #54745a;    /* big quote mark */
+
+  /* Type */
+  --font-serif: "Lora", Georgia, "Times New Roman", serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Radii */
+  --radius-cover: 3px;
+  --radius-control: 6px;
+  --radius-chip: 18px;
+  --radius-panel: 8px;
+  --radius-blob: 110px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-paper text-forest font-sans antialiased;
+    /* Figma renders DM Sans at a fixed optical size of 14. */
+    font-variation-settings: "opsz" 14;
+    min-height: 100vh;
+  }
+}
