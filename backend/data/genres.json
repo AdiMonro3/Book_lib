@@ -1,0 +1,26 @@
+[
+  {
+    "slug": "literary-fiction",
+    "label": "Literary fiction"
+  },
+  {
+    "slug": "romance",
+    "label": "Romance"
+  },
+  {
+    "slug": "childrens-fiction",
+    "label": "Children’s fiction"
+  },
+  {
+    "slug": "mystery",
+    "label": "Mystery"
+  },
+  {
+    "slug": "essays",
+    "label": "Essays"
+  },
+  {
+    "slug": "horror",
+    "label": "Horror"
+  }
+]

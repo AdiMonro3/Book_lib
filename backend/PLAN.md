@@ -1,0 +1,141 @@
+# Plan: Shelf backend, v1 = Books catalog API (FastAPI + PostgreSQL), taught as lessons
+
+## Context
+The frontend (`frontend/book_lib`) is done, but it reads a hard-coded list (`src/data/books.js`) and does all searching, filtering and sorting in the browser (`src/lib/catalog.js`). The user now wants a real backend so the books come from a database. Later it will also handle accounts, publisher cover uploads and a bookshelf.
+
+The user is a beginner and chose to **learn by typing it themselves**, in lessons like the frontend's Lessons 1–10: I explain every line, they type it, and I review it. They chose **PostgreSQL**, and a first version that covers only the **Books catalog API**.
+
+What already exists:
+- `backend/` is a uv project on Python 3.13 with `fastapi[standard]` 0.165, `pydantic-settings` and `uvicorn` installed. `src/backend/__init__.py` only prints "Hello from backend!".
+- PostgreSQL 15 (Homebrew) is installed and **running on `localhost:5432`**. Docker/OrbStack is also available but not needed.
+- `backend/.venv` is already ignored by git, through uv's own `.venv/.gitignore`.
+
+**Outcome of v1:** `GET /api/books` returns the same 12 books, in exactly the same JSON shape as `books.js`, from PostgreSQL. It supports the library page's search, genre, year and sort options and returns the sidebar's genre counts. It's covered by pytest tests ported from the frontend's verification table.
+
+## Decisions
+| Topic | Choice | Why |
+|---|---|---|
+| Teaching | One lesson per step. The user types; I explain and review | The user's choice. Same format as frontend Lessons 1–10 |
+| Framework | FastAPI (already installed) | Automatic `/docs`, validation, type hints |
+| Database | PostgreSQL 15 local, database `shelf` (plus `shelf_test` for tests) | The user's choice; it's already running |
+| ORM / driver | **SQLAlchemy 2** (`DeclarativeBase`, `Mapped`) + `psycopg[binary]` (psycopg 3) | Switched from SQLModel during B5. Shelf keeps separate API schemas anyway, and it needs PostgreSQL-only features (ARRAY, collation, upsert), so plain SQLAlchemy means one library, one set of docs, and the industry standard |
+| Schema creation | v1: `Base.metadata.create_all()` in the seed. **From A1: Alembic migrations** (`uv run alembic upgrade head`); the seed only loads data | `create_all` can create missing tables but never changes existing ones, and accounts start changing tables |
+| Config | `pydantic-settings` + `.env` (`DB_URL`; other lines are ignored with `extra="ignore"`) | Already installed. Keeps secrets out of the code |
+| Tests / lint | `pytest` + FastAPI `TestClient`, and `ruff` (dev dependencies) | Port the frontend's test table so both sides agree |
+| Year presets | Stay a frontend idea. The API only takes `from` / `to` | The frontend's `getYearRange()` (`src/lib/catalog.js`) already converts presets |
+| JSON style | camelCase (`coverUrl`, `titleSize`) via a Pydantic alias generator | The frontend keeps working with no changes to its components |
+| Future: covers | An admin promotes accounts to publisher; publishers upload covers only for their own books | The user's choice (applies in a later phase, not v1) |
+
+## API contract (v1)
+| Method + path | Query / params | Returns |
+|---|---|---|
+| `GET /api/health` | — | `{"status": "ok", "database": "ok"}` |
+| `GET /api/genres` | — | `[{"slug": "literary-fiction", "label": "Literary fiction"}, …]` in sidebar order |
+| `GET /api/books` | `q` (title / author / genre label, case-insensitive), `genres=romance,mystery`, `from`, `to` (inclusive; swapped if reversed, like the frontend's `setYearRange`), `sort` = `title-asc` (default) · `title-desc` · `author-asc` · `year-asc` · `year-desc` | `{"books": [Book…], "total": 12, "genreCounts": {"romance": 2, …}}` |
+| `GET /api/books/{book_id}` | `book_id` = slug, e.g. `moby-dick` | One `Book`, or **404** `{"detail": "Book not found"}` |
+
+- **Book JSON** is identical to `books.js`: `{id, title, author, genre, year, coverUrl, cover: {bg, ink, lines, titleSize}}`.
+- `genreCounts` applies every filter **except** `genres`, matching what `LibraryPage.jsx` computes (`booksForCounts`).
+- `total` is the size of the whole catalog, used for "Showing n of 12".
+- Bad input (non-number years, unknown `sort`) gets FastAPI's automatic **422**. Unknown genre slugs simply match nothing, as in the frontend.
+- **Title sorting** uses `COLLATE "und-x-icu"` (ICU's base rules, which the browser's `localeCompare` also follows), so "A Portrait…" comes before "Alice's…". If the ICU collation isn't available, fall back to `"C"`. Ties are broken by `id` so the order is stable.
+
+## Data model (`models.py`)
+- **Genre**: `slug` (primary key, text), `label`, `position` (int, for sidebar order).
+- **Book**: `id` (primary key, slug text), `title`, `author`, `genre_slug` (foreign key → `genre.slug`), `year` (int), `cover_bg`, `cover_ink`, `cover_lines` (Postgres `ARRAY(String)`), `cover_title_size` (float, required; the seed fills in 25 when the JSON leaves it out), `cover_url` (text, nullable; set by publishers later, and re-seeding never overwrites it), `created_at` (filled by PostgreSQL with `now()`). Indexed: `genre_slug` and `year`, the columns we filter on. `title` and `author` aren't indexed, because `ILIKE '%…%'` searches can't use a normal index.
+- **Seeding** uses `session.merge()` (upsert by primary key). It only sets the columns it's given, so re-running it fixes edited data without wiping uploaded covers.
+
+## File layout (all new files are typed by the user during the lessons)
+```
+backend/
+├── .gitignore            .env, __pycache__/, .pytest_cache/, .ruff_cache/
+├── .env.example          DB_URL=postgresql+psycopg://<mac-username>@localhost:5432/shelf
+├── pyproject.toml        + sqlalchemy, psycopg[binary]; dev: pytest, ruff (added with `uv add`)
+├── README.md             how to run, seed and test
+├── alembic.ini           Alembic settings (A1): migrations folder, file names, ruff hooks, logging
+├── migrations/           env.py + versions/ (one file per table change, A1+)
+├── data/
+│   ├── genres.json       6 genres in sidebar order   ┐ exported once from
+│   └── books.json        12 books                     ┘ frontend/book_lib/src/data/books.js
+├── src/backend/
+│   ├── main.py           app = FastAPI(title, description, openapi_tags) + include_router × 3 (B8)
+│   ├── config.py         Settings(BaseSettings): db_url
+│   ├── db.py             engine, get_session() dependency
+│   ├── models.py         Base, Genre, Book (SQLAlchemy Mapped classes)
+│   ├── schemas.py        CoverStyle, BookRead, BookList, GenreRead, HealthStatus, ErrorMessage (camelCase output)
+│   ├── catalog.py        query building: filters, sort, genre counts (Python port of src/lib/catalog.js)
+│   ├── seed.py           `uv run python -m backend.seed`: create tables + upsert data/*.json (safe to re-run)
+│   └── routers/          health.py, genres.py, books.py (B8: endpoints moved out of main.py with APIRouter)
+└── tests/
+    ├── conftest.py       test engine = DB_URL with the database swapped to shelf_test (make_url); overrides get_session; drops + re-seeds once per run
+    ├── test_books.py     frontend PLAN.md §13 cases + 404 + 422 + JSON-shape parity
+    ├── test_genres.py, test_health.py
+    └── test_docs.py      /openapi.json: all 4 endpoints listed; every endpoint and parameter has a description
+```
+
+## Reuse from the frontend
+- **Seed data:** export `BOOKS` and `GENRES` from `frontend/book_lib/src/data/books.js` to JSON with one `node -e "import(...)"` command, instead of retyping 12 books.
+- **Filter and sort rules:** `frontend/book_lib/src/lib/catalog.js` (`filterBooks`, `sortBooks`, `countByGenre`, `SORT_OPTIONS`) is the spec that `catalog.py` re-implements in SQL.
+- **Test cases:** `frontend/PLAN.md` §13 "Library interaction tests" (austen → 1, romance → 2, romance + to 1899 → 2, 1900–1949 → 5, sort year-desc → *A Room of One's Own* first, poetry → 0, and so on) become pytest cases.
+
+## Lesson roadmap (v1)
+Each lesson has the same parts as the frontend lessons: *what we're building → new ideas → code to type → line-by-line explanation → run it → experiments → check your understanding.* From B8 on, every lesson opens with a **Problem statement**: what's wrong or missing right now, why it matters, and a checklist of what must be true when the lesson is done. After each lesson I review the user's code (and run `ruff` / `pytest` once they exist).
+
+| # | Lesson | The user builds | New ideas |
+|---|---|---|---|
+| B1 | What a backend is + first endpoint | `.gitignore`, `main.py` with `GET /api/health`; run `uv run fastapi dev src/backend/main.py`, open `/docs` | Client/server, HTTP, JSON, Python functions, decorators, type hints |
+| B2 | Serving books from a JSON file (no database yet) | Export `data/*.json`; `GET /api/books`, `GET /api/books/{book_id}` (404 with `HTTPException`) | Path params, lists/dicts, reading files, status codes |
+| B3 | Pydantic schemas | `schemas.py` (CoverStyle, BookRead with camelCase aliases), `response_model` | Classes, `Optional`, validation, aliases |
+| B4 | Search, filter, sort in Python + first tests | `q / genres / from / to / sort` on the JSON list, `genreCounts`; `uv add --dev pytest ruff`; port the §13 tests | `Query(alias="from")`, `Enum`, list comprehensions, `sorted(key=)`, pytest, `TestClient` |
+| B5 | PostgreSQL + config | `createdb shelf` / `shelf_test`, `psql` basics, `.env`, `config.py`, `uv add sqlalchemy "psycopg[binary]"`, `db.py`; health checks the DB with `SELECT 1` (503 if unreachable) | Databases, tables, connection URLs, environment variables, dependencies (`Depends`), `try`/`except` |
+| B6 | Tables + seed data | `models.py` (`DeclarativeBase`, Genre, Book with `Mapped`/`mapped_column`, ARRAY column), `seed.py`; look at the data in `psql` | Rows and columns, primary/foreign keys, indexes, upsert |
+| B7 | Endpoints read from PostgreSQL | `catalog.py` (`select / join / where / icontains (ILIKE) / order_by + collate / group_by`), `main.py` switches from JSON to the DB, `GET /api/genres` + `GenreRead`, `seed(engine)`; `tests/conftest.py` runs tests against `shelf_test`; a parity test against `books.json` | SQL through SQLAlchemy, joins, collations, pytest fixtures, `dependency_overrides`, test databases |
+| B8 | Polish + README | Split `main.py` into `routers/` (`APIRouter`), endpoint descriptions and examples in `/docs`, `ruff check`/`format`, README, `.env.example` | Routers, API docs, clean code, making a project runnable by others |
+
+## Phase 2: Accounts (lessons A1–A4)
+Goal: people can create an account, log in, stay logged in and log out. This matches `AuthPage.jsx`: sign-up takes name, email and password (8+ characters); login takes email and password.
+
+| Topic | Choice | Why |
+|---|---|---|
+| Migrations | Alembic, `migrations/` + `alembic.ini`. `env.py` reads `settings.db_url` and `Base.metadata`. Tests pass their own URL through `config.attributes["db_url"]`. New migration files are cleaned up by `ruff check --fix` and `ruff format` (post-write hooks) and named with the date first | Every table change becomes a reviewed, reversible file in git |
+| Test database | `conftest.py` empties `shelf_test` (`DROP SCHEMA public CASCADE`), runs `alembic upgrade head`, then seeds. `test_migrations.py` runs `alembic check` | Tests use the same tables as production, they recover from any leftover state, and a forgotten migration fails a test |
+| User table | `User` class, table `user_account` (`user` is a reserved word in PostgreSQL). Columns: `id` (int, auto), `name`, `email` (unique, stored lowercase), `password_hash`, `created_at` | Same naming as the SQLAlchemy tutorial. Lowercase email means `Ada@x.com` and `ada@x.com` are one account |
+| Passwords | `pwdlib[argon2]` (`PasswordHash.recommended()`). Never stored or returned in plain text. 8–128 characters on sign-up; no length rule at login | Argon2 is the current recommendation. 8+ matches `AuthPage.jsx` |
+| Sessions | A JWT (PyJWT, HS256, `sub` = user id, expires after 7 days) in an **httpOnly, SameSite=Lax** cookie called `shelf_session`. `JWT_SECRET` and `COOKIE_SECURE` (false locally, true when deployed) live in `.env` | JavaScript can't read an httpOnly cookie, so a script on the page can't steal it. Lax blocks cross-site POSTs |
+| Errors | Sign-up with a taken email → **409**. Bad login → **401** "Wrong email or password", with the same message whether the email or the password was wrong, and a hash check even when the email is unknown (so timing gives nothing away). Not logged in → **401** | Don't reveal which emails have accounts |
+| Sign-up logs you in | `register` sets the same cookie as `login` | That's what people expect after "Create free account" |
+
+| # | Lesson | The user builds | New ideas |
+|---|---|---|---|
+| A1 | Migrations with Alembic | `uv add alembic`, `alembic init migrations`, `env.py` + `alembic.ini` setup, first migration (genre + book) autogenerated on an empty `shelf`, `alembic upgrade head`; `seed.py` stops calling `create_all`; `conftest.py` runs migrations; `test_migrations.py`; README | Migrations, revisions, upgrade/downgrade, autogenerate, `alembic_version`, pytest fixtures as arguments |
+| A2 | Users and sign-up | `uv add "pwdlib[argon2]"`, `User` model + migration, `security.py` (hash/verify), `SignUp` / `UserRead` schemas (`EmailStr`, `Field(min_length=8)`), `routers/auth.py` `POST /api/auth/register` (201, 409); `test_auth.py`; `test_docs` lists the new path | Hashing vs encryption, salts, unique constraints, `IntegrityError`, status 201/409, `EmailStr` |
+| A3 | Logging in and out | `uv add pyjwt`, `JWT_SECRET` / `COOKIE_SECURE` settings, token helpers in `security.py`, `POST /api/auth/login` (sets the cookie), `POST /api/auth/logout` (204, clears it); register logs you in too | JWTs (header, payload, signature), expiry, cookies (`httponly`, `samesite`, `secure`, `max_age`), why one error message for both mistakes |
+| A4 | Who's logged in? | `get_current_user` dependency reading the cookie, `CurrentUser` type, `GET /api/auth/me`; tests for no cookie / tampered / expired tokens; README + `/docs` | Dependencies that depend on dependencies, 401 vs 403, testing with cookies |
+
+## Later phases (after Accounts, each its own lesson series)
+1. **Accounts:** now Phase 2, above.
+2. **Publisher covers:** `role` (reader / publisher / admin) and `book.publisher_id`; an admin CLI command promotes a user to publisher; `POST /api/books/{id}/cover` (multipart); Pillow checks type and size (≤ 5 MB) and resizes to 390×490 WebP; saved under `uploads/covers/` and served as static files; this sets `coverUrl`.
+3. **Bookshelf:** a `ShelfItem` table; `GET / POST / DELETE /api/me/shelf`.
+4. **Connect the frontend:** Vite dev proxy `/api` → `http://localhost:8000`; `LibraryPage` fetches `/api/books` with its URL params, with loading and error states; `AuthPage.handleSubmit` calls the auth API.
+5. **Deploy:** production Postgres, CORS if the frontend and backend live on different domains, rate-limiting login.
+
+## Verification (end of v1)
+- `cd backend && uv run fastapi dev src/backend/main.py`, then `curl localhost:8000/api/health` → `{"status":"ok","database":"ok"}`. `/docs` lists all 4 endpoints.
+- `curl` checks:
+  - `/api/books?q=austen` → 1 book
+  - `?genres=romance&to=1899` → 2
+  - `?from=1900&to=1930` → 5 (and `?from=1930&to=1900` → the same 5)
+  - `?sort=year-desc` → first is `a-room-of-ones-own`
+  - `?sort=title-asc` → first `a-portrait…`, last `the-secret-garden`
+  - `?q=poetry` → 0
+  - `/api/books/moby-dick` → camelCase JSON
+  - `/api/books/nope` → 404
+  - `?from=abc` → 422
+- **JSON parity:** a script compares every book from `/api/books` with `BOOKS` in `books.js`. They must be identical apart from `coverUrl: null` and `titleSize` always being present (default 25). The API sends the default explicitly, because the frontend's `titleSize = 25` default only applies when the value is missing, not when it's `null`.
+- `uv run pytest` all green; `uv run ruff check` clean.
+- `uv run python -m backend.seed` run twice leaves exactly 12 books and 6 genres (safe to re-run).
+
+## First steps after approval
+1. Save this plan as `backend/PLAN.md` (the user likes having the plan in the project folder).
+2. Update the memory note: the frontend walkthrough is paused, and the backend lessons have started.
+3. Teach **Lesson B1**.
