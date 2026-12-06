@@ -1,6 +1,6 @@
 # Shelf API
 
-The backend for **Shelf**, a website for browsing classic books. It's a FastAPI app that serves the book catalog from PostgreSQL. It can search, filter by genre and year, and sort, and it gives the per-genre counts that the library sidebar shows. It also handles accounts (sign-up, login with a secure cookie, and logout) and each reader's bookshelf of saved books.
+The backend for **Shelf**, a website for browsing classic books. It's a FastAPI app that serves the book catalog from PostgreSQL. It can search, filter by genre and year, and sort, and it gives the per-genre counts that the library sidebar shows. It also handles accounts (sign-up, login with a secure cookie, and logout) and each reader's bookshelf of saved books, which they can sort into shelves they name themselves.
 
 ## What you need
 
@@ -72,7 +72,13 @@ To run it together with the website, see the [README one folder up](../README.md
 | GET | `/api/auth/me` | The logged-in account, or 401 `Not logged in.` |
 | GET | `/api/me/shelf` | Your saved books, the newest first |
 | PUT | `/api/me/shelf/{book_id}` | Saves a book to your shelf: 204, or 404 for an unknown book. Saving it again changes nothing |
-| DELETE | `/api/me/shelf/{book_id}` | Takes a book off your shelf: 204, even if it wasn't there |
+| DELETE | `/api/me/shelf/{book_id}` | Takes a book off your bookshelf, and off every shelf it was on: 204, even if it wasn't there |
+| GET | `/api/me/shelves` | Your own shelves, alphabetically, each with `id`, `name` and `bookIds` |
+| POST | `/api/me/shelves` | Makes a shelf from `{"name": "Favourites"}` (1–40 characters): 201, or 409 if you already have one with that name, ignoring capitals |
+| PATCH | `/api/me/shelves/{shelf_id}` | Renames a shelf: 200, or 409 if the name is taken |
+| DELETE | `/api/me/shelves/{shelf_id}` | Deletes a shelf: 204. Its books stay on your bookshelf |
+| PUT | `/api/me/shelves/{shelf_id}/books/{book_id}` | Puts a book on a shelf, and saves it to your bookshelf if it wasn't: 204 |
+| DELETE | `/api/me/shelves/{shelf_id}/books/{book_id}` | Takes a book off a shelf. It stays on your bookshelf: 204 |
 
 `/api/books` takes these query parameters, all optional:
 
@@ -90,6 +96,8 @@ For example, `/api/books?genres=romance&to=1899&sort=year-asc` gives the romance
 `/api/auth/login` takes `{"email": "...", "password": "..."}`. Register and login both answer with a `shelf_session` cookie that keeps you logged in for 7 days. It holds a signed token (a JWT) and is `HttpOnly`, so the page's JavaScript can't read it. When the site is deployed on https, set `COOKIE_SECURE=true` in `.env`. The page can't read the cookie, so it asks `GET /api/auth/me` who's logged in.
 
 The `/api/me/shelf` endpoints need a login (401 without one) and always work on the shelf of whoever is logged in. There's no user id in the URL, so nobody can see or change someone else's shelf.
+
+The `/api/me/shelves` endpoints manage shelves you name yourself, like "Favourites". Each one is a section of your bookshelf: a book can be on several, and every book on one is also a saved book. PostgreSQL enforces that itself, through `shelf_book`'s foreign keys. Someone else's shelf id gets the same 404 as one that doesn't exist.
 
 ## Endpoints that need a login
 

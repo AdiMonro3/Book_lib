@@ -20,6 +20,9 @@ def test_docs_list_every_endpoint():
         "/api/auth/me",
         "/api/me/shelf",
         "/api/me/shelf/{book_id}",
+        "/api/me/shelves",
+        "/api/me/shelves/{shelf_id}",
+        "/api/me/shelves/{shelf_id}/books/{book_id}",
     ]
 
 

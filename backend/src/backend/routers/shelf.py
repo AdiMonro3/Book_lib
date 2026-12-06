@@ -62,7 +62,8 @@ def save_book(book_id: BookId, user: CurrentUser, session: SessionDep) -> None:
 
 @router.delete("/{book_id}", status_code=204)
 def remove_book(book_id: BookId, user: CurrentUser, session: SessionDep) -> None:
-    """Take a book off your shelf. Removing a book that isn't there changes nothing."""
+    """Take a book off your bookshelf, and so off every shelf you put it on.
+    Removing a book that isn't there changes nothing."""
     statement = delete(ShelfItem).where(
         ShelfItem.user_id == user.id, ShelfItem.book_id == book_id
     )

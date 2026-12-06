@@ -5,11 +5,17 @@ const variants = {
   accent: 'bg-lime text-forest hover:bg-lime/80',
 }
 
-const base =
-  'inline-flex h-12 cursor-pointer items-center justify-center whitespace-nowrap rounded-control px-10 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest'
+// "small" is for buttons inside lists, like Add on the "Add to a shelf" page.
+const sizes = {
+  normal: 'h-12 px-10 text-sm',
+  small: 'h-9 px-5 text-xs',
+}
 
-const Button = ({ children, variant = 'primary', to, className = '', ...rest }) => {
-  const classes = `${base} ${variants[variant]} ${className}`
+const base =
+  'inline-flex cursor-pointer items-center justify-center whitespace-nowrap rounded-control font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest'
+
+const Button = ({ children, variant = 'primary', size = 'normal', to, className = '', ...rest }) => {
+  const classes = `${base} ${sizes[size]} ${variants[variant]} ${className}`
 
   if (to) {
     return (

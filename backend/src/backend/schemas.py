@@ -85,3 +85,23 @@ class UserRead(CamelModel):
     id: int
     name: str
     email: str
+
+
+# A shelf's name, with spaces at either end removed first, so "   " counts as empty.
+ShelfName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)
+]
+
+
+class ShelfIn(CamelModel):
+    """What the page sends to create a shelf, or to rename one."""
+
+    name: ShelfName
+
+
+class ShelfRead(CamelModel):
+    """One of your shelves, with the ids of the books on it."""
+
+    id: int
+    name: str
+    book_ids: list[str]

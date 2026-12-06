@@ -1,6 +1,6 @@
 # Shelf
 
-A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, open any book's page, and create an account to save books to your own bookshelf.
+A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, open any book's page, and create an account to save books to your own bookshelf and sort them into shelves you name yourself, like playlists.
 
 It comes in two parts that run side by side:
 
@@ -70,11 +70,12 @@ The books, genres and bookshelves live only in the database. The website asks fo
 | Page | Asks for |
 |---|---|
 | Every page | `GET /api/auth/me`, once when the site opens, to know who's logged in |
-| Every page, when logged in | `GET /api/me/shelf`, once after logging in, for the Save buttons and the bookshelf |
+| Every page, when logged in | `GET /api/me/shelf` and `GET /api/me/shelves`, once after logging in, for the Save buttons, the shelves and the bookshelf |
 | Home | `GET /api/books` and `GET /api/genres` for the "Find your next good read" row |
 | Library | `GET /api/books?…` with the search, filters and sort, and `GET /api/genres` for the sidebar |
 | A book (`/books/moby-dick`) | `GET /api/books/moby-dick` and `GET /api/genres`. Save and Remove send `PUT` and `DELETE /api/me/shelf/moby-dick` |
-| My bookshelf | The saved books it already has, and `GET /api/genres`. Remove sends `DELETE /api/me/shelf/…` |
+| Add to a shelf (`/books/moby-dick/shelves`) | `GET /api/books/moby-dick`. Add and Remove send `PUT` and `DELETE /api/me/shelves/{id}/books/moby-dick` |
+| My bookshelf (`/bookshelf`, `/bookshelf?shelf=3`) | The saved books and shelves it already has, and `GET /api/genres`. New shelf, Rename and Delete shelf send `POST`, `PATCH` and `DELETE /api/me/shelves/…` |
 | Log in, Join | `POST /api/auth/login`, `POST /api/auth/register` |
 
 If the API isn't running, the website still opens: the library, the book pages and the home page's book row say they couldn't reach the books, and the navbar shows you as logged out. Start the API, reload, and everything comes back.

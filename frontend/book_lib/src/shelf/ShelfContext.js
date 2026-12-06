@@ -1,8 +1,9 @@
 import { createContext, useContext } from 'react'
 
 /**
- * The logged-in reader's bookshelf, shared with every component inside <ShelfProvider>.
- * The value is { books, error, isSaved, save, remove }; ShelfProvider.jsx fills it in.
+ * The logged-in reader's bookshelf, shared with every component inside <ShelfProvider>:
+ * the saved books, the shelves they named (like "Favourites"), and the functions that change them.
+ * ShelfProvider.jsx fills it in.
  */
 export const ShelfContext = createContext(null)
 
