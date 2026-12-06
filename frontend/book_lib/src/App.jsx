@@ -1,10 +1,21 @@
-import React from 'react'
+import { Route, Routes } from 'react-router'
+import Layout from './components/layout/Layout'
+import AuthPage from './pages/AuthPage'
+import ComingSoon from './pages/ComingSoon'
+import LandingPage from './pages/LandingPage'
+import LibraryPage from './pages/LibraryPage'
 
 const App = () => {
   return (
-    <div>
-      
-    </div>
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/library" element={<LibraryPage />} />
+        <Route path="/login" element={<AuthPage key="login" mode="login" />} />
+        <Route path="/join" element={<AuthPage key="join" mode="join" />} />
+        <Route path="*" element={<ComingSoon />} />
+      </Route>
+    </Routes>
   )
 }
 

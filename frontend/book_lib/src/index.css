@@ -13,6 +13,7 @@
   --color-fog: #d8dfd3;     /* classics body text */
   --color-cream: #f2edd9;   /* classics quote text */
   --color-moss: #54745a;    /* big quote mark */
+  --color-rust: #ad533c;    /* form errors (same rust as the Pride and Prejudice cover) */
 
   /* Type */
   --font-serif: "Lora", Georgia, "Times New Roman", serif;

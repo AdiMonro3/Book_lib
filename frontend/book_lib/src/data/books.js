@@ -17,7 +17,9 @@
  * @property {string} author
  * @property {string} genre   Genre slug; see GENRES.
  * @property {number} year    First publication year.
- * @property {BookCoverStyle} cover
+ * @property {string|null} [coverUrl] Publisher-uploaded cover image URL, set by the backend.
+ *                                    When it is missing, BookCover draws a generated cover from `cover`.
+ * @property {BookCoverStyle} cover   Colors and title lines for the generated (fallback) cover.
  */
 
 /** Genres in the order the library sidebar lists them. */
@@ -161,8 +163,10 @@ export const POPULAR_IDS = [
 /**
  * Hero "Featured book collection": three tilted covers on the 623×520 sage blob.
  * These colors are hand-tuned art direction and differ slightly from the catalog covers.
- * `box` is the rotated cover's bounding box in blob px (for %-based positioning);
- * `width`/`height` are the unrotated cover size. Array order = paint order (last is on top).
+ * All numbers are Figma px on the 623px-wide blob.
+ * `x`/`y` place the cover's top-left corner *before* rotation (CSS rotates around the center),
+ * `width`/`height` are the cover size, and `rotate` is in degrees.
+ * Array order = paint order (last is on top).
  */
 export const FEATURED_COVERS = [
   {
@@ -175,7 +179,8 @@ export const FEATURED_COVERS = [
     width: 210,
     height: 308,
     rotate: -9,
-    box: { left: 37, top: 92.15, width: 255.6, height: 337.06 },
+    x: 59.8,
+    y: 106.7,
   },
   {
     bookId: 'pride-and-prejudice',
@@ -187,7 +192,8 @@ export const FEATURED_COVERS = [
     width: 204,
     height: 307,
     rotate: 9,
-    box: { left: 332.97, top: 91, width: 249.51, height: 335.13 },
+    x: 355.7,
+    y: 105.1,
   },
   {
     bookId: 'alices-adventures-in-wonderland',
@@ -199,7 +205,8 @@ export const FEATURED_COVERS = [
     width: 244,
     height: 368,
     rotate: 3,
-    box: { left: 193.74, top: 47, width: 262.93, height: 380.27 },
+    x: 203.2,
+    y: 53.1,
   },
 ]
 
