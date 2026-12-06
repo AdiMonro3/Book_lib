@@ -19,7 +19,7 @@ const ClassicsShelf = () => {
             <p className="mt-5 text-xs text-fog">Alice’s Adventures in Wonderland · Lewis Carroll</p>
 
             <div className="mt-8 flex flex-wrap items-center gap-5">
-              <Button variant="accent" to="/read/alices-adventures-in-wonderland">
+              <Button variant="accent" to="/books/alices-adventures-in-wonderland">
                 Start reading →
               </Button>
               <p className="text-xs text-fog">A 12-chapter adventure</p>

@@ -1,5 +1,5 @@
 /**
- * Sending things to the Shelf API. Every path starts with /api, so Vite's proxy passes it on.
+ * Talking to the Shelf API. Every path starts with /api, so Vite's proxy passes it on.
  */
 
 /** The API said no. `message` is ready to show on the page, and `status` is the HTTP code, like 401. */
@@ -12,7 +12,7 @@ export class ApiError extends Error {
 
 /**
  * FastAPI's `detail` → one sentence for the page.
- *   401, 409: it's already a sentence, like "Wrong email or password."
+ *   401, 404, 409: it's already a sentence, like "Wrong email or password."
  *   422: it's a list of problems, like [{ loc: ['body', 'email'], msg: 'value is not a valid email address: …' }]
  */
 const messageFrom = (detail) => {
@@ -24,13 +24,29 @@ const messageFrom = (detail) => {
   return 'Something went wrong on our side. Please try again in a moment.'
 }
 
-/** POSTs `body` as JSON and returns the JSON answer. Throws an ApiError if it doesn't work. */
-export const postJson = async (path, body) => {
+/**
+ * GETs `path` and returns the JSON answer. Throws an ApiError (with the status, like 404) if the API says no.
+ * `signal` comes from an AbortController, so the request can be cancelled.
+ */
+export const getJson = async (path, signal) => {
+  const response = await fetch(path, { signal })
+  // Not every answer has a JSON body (the proxy's error when the API is stopped doesn't), so fall back to null.
+  const data = await response.json().catch(() => null)
+  if (!response.ok) throw new ApiError(response.status, messageFrom(data?.detail))
+  return data
+}
+
+/**
+ * Sends a request with this method (POST, PUT, DELETE), with `body` as JSON if there is one,
+ * and returns the JSON answer, or null when there's none (like a 204). Throws an ApiError if it doesn't work.
+ */
+export const sendJson = async (method, path, body) => {
   let response
   try {
     response = await fetch(path, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json' },
+      // JSON.stringify(undefined) is undefined, so a request without a body sends none.
       body: JSON.stringify(body),
     })
   } catch {
@@ -38,9 +54,11 @@ export const postJson = async (path, body) => {
     throw new ApiError(0, 'We couldn’t reach Shelf. Check your connection and try again.')
   }
 
-  // Not every answer has a JSON body (the proxy's error when the API is stopped doesn't), so fall back to null.
   const data = await response.json().catch(() => null)
 
   if (!response.ok) throw new ApiError(response.status, messageFrom(data?.detail))
   return data
 }
+
+/** POSTs `body` as JSON: sendJson for the forms and logging out. */
+export const postJson = (path, body) => sendJson('POST', path, body)

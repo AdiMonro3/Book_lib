@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { getJson } from '../lib/api'
 
 /**
  * GETs `path` from the API (for example '/api/genres'), and asks again whenever `path` changes.
  * Returns { data, error, isLoading }:
  *   data       the latest answer's JSON, kept on screen while a newer one loads (undefined until the first)
- *   error      set when asking failed: the API is down, or it answered with an error status
+ *   error      set when asking failed. An ApiError has a `status`, like 404, when the API answered with an error
  *   isLoading  true from the moment `path` changes until its answer arrives
  */
 const useApi = (path) => {
@@ -17,9 +18,7 @@ const useApi = (path) => {
 
     const load = async () => {
       try {
-        const response = await fetch(path, { signal: controller.signal })
-        if (!response.ok) throw new Error(`The API answered ${response.status}`)
-        const data = await response.json()
+        const data = await getJson(path, controller.signal)
         setAnswer({ path, data })
       } catch (error) {
         // We cancelled it ourselves (see below), so nobody is waiting for this answer.

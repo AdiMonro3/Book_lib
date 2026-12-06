@@ -1,10 +1,10 @@
 from fastapi import FastAPI
 
-from backend.routers import auth, books, genres, health
+from backend.routers import auth, books, genres, health, shelf
 
 DESCRIPTION = """
 The API behind the **Shelf** website: search, filter and sort classic books,
-and create an account to log in.
+create an account to log in, and save books to your own bookshelf.
 
 All data lives in PostgreSQL. JSON keys are camelCase (`coverUrl`, `genreCounts`),
 so the frontend can use them as they are.
@@ -18,6 +18,7 @@ TAGS = [
     {"name": "genres", "description": "The genre list for the library sidebar."},
     {"name": "books", "description": "Search the catalog, or fetch one book."},
     {"name": "auth", "description": "Sign up, log in and out, see who's logged in."},
+    {"name": "shelf", "description": "Your bookshelf: list, save and remove books."},
 ]
 
 app = FastAPI(
@@ -31,3 +32,4 @@ app.include_router(health.router)
 app.include_router(genres.router)
 app.include_router(books.router)
 app.include_router(auth.router)
+app.include_router(shelf.router)

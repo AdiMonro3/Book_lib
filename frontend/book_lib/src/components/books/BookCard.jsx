@@ -9,7 +9,7 @@ const BookCard = ({ book, genres, variant = 'catalog' }) => {
   const titleSize = book.title.length > 28 ? 'text-[13px]' : 'text-[15px]'
 
   return (
-    <Link to={`/read/${book.id}`} className="group block">
+    <Link to={`/books/${book.id}`} className="group block">
       <div aria-hidden="true" className="transition-transform duration-200 group-hover:-translate-y-1">
         <BookCover book={book} />
       </div>

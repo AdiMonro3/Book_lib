@@ -1,6 +1,6 @@
 # Shelf API
 
-The backend for **Shelf**, a website for browsing classic books. It's a FastAPI app that serves the book catalog from PostgreSQL. It can search, filter by genre and year, and sort, and it gives the per-genre counts that the library sidebar shows. It also handles accounts: sign-up, login with a secure cookie, and logout.
+The backend for **Shelf**, a website for browsing classic books. It's a FastAPI app that serves the book catalog from PostgreSQL. It can search, filter by genre and year, and sort, and it gives the per-genre counts that the library sidebar shows. It also handles accounts (sign-up, login with a secure cookie, and logout) and each reader's bookshelf of saved books.
 
 ## What you need
 
@@ -70,6 +70,9 @@ To run it together with the website, see the [README one folder up](../README.md
 | POST | `/api/auth/login` | Logs you in: 200 with the account, or 401 `Wrong email or password.` |
 | POST | `/api/auth/logout` | Logs you out: 204 |
 | GET | `/api/auth/me` | The logged-in account, or 401 `Not logged in.` |
+| GET | `/api/me/shelf` | Your saved books, the newest first |
+| PUT | `/api/me/shelf/{book_id}` | Saves a book to your shelf: 204, or 404 for an unknown book. Saving it again changes nothing |
+| DELETE | `/api/me/shelf/{book_id}` | Takes a book off your shelf: 204, even if it wasn't there |
 
 `/api/books` takes these query parameters, all optional:
 
@@ -86,9 +89,11 @@ For example, `/api/books?genres=romance&to=1899&sort=year-asc` gives the romance
 
 `/api/auth/login` takes `{"email": "...", "password": "..."}`. Register and login both answer with a `shelf_session` cookie that keeps you logged in for 7 days. It holds a signed token (a JWT) and is `HttpOnly`, so the page's JavaScript can't read it. When the site is deployed on https, set `COOKIE_SECURE=true` in `.env`. The page can't read the cookie, so it asks `GET /api/auth/me` who's logged in.
 
+The `/api/me/shelf` endpoints need a login (401 without one) and always work on the shelf of whoever is logged in. There's no user id in the URL, so nobody can see or change someone else's shelf.
+
 ## Endpoints that need a login
 
-Add a `CurrentUser` parameter. FastAPI then answers 401 to anyone who isn't logged in, and hands your function the logged-in `User`:
+Add a `CurrentUser` parameter. FastAPI then answers 401 to anyone who isn't logged in, and hands your function the logged-in `User`. `routers/shelf.py` is a full example:
 
 ```python
 from backend.security import CurrentUser

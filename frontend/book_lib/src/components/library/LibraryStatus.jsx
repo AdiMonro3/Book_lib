@@ -1,7 +1,7 @@
 import Button from '../ui/Button'
 
 // Takes the place of the filters and books until the first answer arrives, or if asking fails.
-const LibraryStatus = ({ error }) => {
+const LibraryStatus = ({ error, loadingText = 'Opening the library…' }) => {
   return (
     <div role="status" className="mt-6 flex flex-col items-center rounded-control bg-mist px-6 py-16 text-center">
       {error ? (
@@ -13,7 +13,7 @@ const LibraryStatus = ({ error }) => {
           </Button>
         </>
       ) : (
-        <p className="font-serif text-2xl">Opening the library…</p>
+        <p className="font-serif text-2xl">{loadingText}</p>
       )}
     </div>
   )

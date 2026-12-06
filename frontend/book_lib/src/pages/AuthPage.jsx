@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, Navigate } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import { useAuth } from '../auth/AuthContext'
 import FeaturedCovers from '../components/landing/FeaturedCovers'
 import Button from '../components/ui/Button'
@@ -49,6 +49,9 @@ const AuthPage = ({ mode }) => {
   const [formError, setFormError] = useState('')
   const [isSending, setIsSending] = useState(false)
   const { user, setUser } = useAuth()
+  // A page that sent you here to log in (the book page, the bookshelf) leaves its address in `state.from`.
+  const location = useLocation()
+  const backTo = location.state?.from ?? '/library'
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -77,9 +80,9 @@ const AuthPage = ({ mode }) => {
     }
   }
 
-  // Logged in already, or just now: this page isn't for you any more. `replace` swaps /login for /library
-  // in the history, so the Back button doesn't bring you back to a form you can't use.
-  if (user) return <Navigate to="/library" replace />
+  // Logged in already, or just now: this page isn't for you any more. Go back where you came from, or to
+  // the library. `replace` swaps /login for that page in the history, so Back doesn't bring you to the form.
+  if (user) return <Navigate to={backTo} replace />
 
   return (
     <Container className="grid gap-12 py-12 lg:grid-cols-2 lg:items-center lg:py-16">
@@ -169,7 +172,8 @@ const AuthPage = ({ mode }) => {
 
         <p className="mt-6 text-sm text-muted">
           {copy.switchText}{' '}
-          <Link to={copy.switchTo} className="font-medium text-forest hover:underline">
+          {/* state: switching between Log in and Join keeps the page to come back to. */}
+          <Link to={copy.switchTo} state={location.state} className="font-medium text-forest hover:underline">
             {copy.switchLink}
           </Link>
         </p>

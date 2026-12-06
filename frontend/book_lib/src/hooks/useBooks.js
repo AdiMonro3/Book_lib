@@ -11,7 +11,7 @@ import useApi from './useApi'
  * @property {number}   titleSize  Cover title font size in px at the 195px cover width (25 unless a book needs smaller).
  *
  * @typedef {Object} Book
- * @property {string} id      URL-safe slug, used for `/read/:id`.
+ * @property {string} id      URL-safe slug, used for the book's page, `/books/:id`.
  * @property {string} title
  * @property {string} author
  * @property {string} genre   Genre slug; the labels come from GET /api/genres.

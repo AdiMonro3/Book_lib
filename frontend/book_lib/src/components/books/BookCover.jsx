@@ -1,17 +1,17 @@
 import { useState } from 'react'
 
-// Every cover has the same shape: 195 × 245 at full size, narrower on small screens.
-const SIZE = 'aspect-[195/245] w-full max-w-[195px] rounded-cover'
+// Every cover has the same shape, 195 × 245, and fills the width it's given, up to its maximum.
+const SHAPE = 'aspect-[195/245] w-full rounded-cover'
 
 // Turns a Figma pixel number into a size that scales with the cover.
 // The cover is 195px wide in Figma, so at full size u(10) is exactly 10px.
 const u = (px) => `${(px / 195) * 100}cqw`
 
-const GeneratedCover = ({ book }) => {
+const GeneratedCover = ({ book, className }) => {
   const { bg, ink, lines, titleSize = 25 } = book.cover
 
   return (
-    <div className={`${SIZE} @container relative overflow-hidden`} style={{ backgroundColor: bg, color: ink }}>
+    <div className={`${SHAPE} ${className} @container relative overflow-hidden`} style={{ backgroundColor: bg, color: ink }}>
       {/* SPINE: a faint stripe near the left edge */}
       <div className="absolute inset-y-0 bg-current opacity-20" style={{ left: u(6), width: u(2) }} />
 
@@ -44,7 +44,8 @@ const GeneratedCover = ({ book }) => {
   )
 }
 
-const BookCover = ({ book }) => {
+// className sets the biggest it gets: 195px wide on the cards, bigger on a book's own page.
+const BookCover = ({ book, className = 'max-w-[195px]' }) => {
   // Remembers whether the uploaded image failed to load (deleted file, server down, bad link…).
   const [imageFailed, setImageFailed] = useState(false)
 
@@ -54,13 +55,13 @@ const BookCover = ({ book }) => {
         src={book.coverUrl}
         alt={`Cover of ${book.title}`}
         loading="lazy"
-        className={`${SIZE} object-cover`}
+        className={`${SHAPE} ${className} object-cover`}
         onError={() => setImageFailed(true)}
       />
     )
   }
 
-  return <GeneratedCover book={book} />
+  return <GeneratedCover book={book} className={className} />
 }
 
 export default BookCover

@@ -18,6 +18,8 @@ def test_docs_list_every_endpoint():
         "/api/auth/login",
         "/api/auth/logout",
         "/api/auth/me",
+        "/api/me/shelf",
+        "/api/me/shelf/{book_id}",
     ]
 
 

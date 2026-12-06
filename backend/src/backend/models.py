@@ -54,3 +54,23 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class ShelfItem(Base):
+    """One book on one reader's bookshelf. Each row links a user to a book."""
+
+    __tablename__ = "shelf_item"
+
+    # The two ids together are the primary key, so a book is on your shelf at most once.
+    # ondelete="CASCADE": if the account or the book is deleted, PostgreSQL deletes this row too.
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True
+    )
+    book_id: Mapped[str] = mapped_column(
+        ForeignKey("book.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+    # When the book was saved, so the shelf can show the newest first.
+    added_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

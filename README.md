@@ -1,12 +1,12 @@
 # Shelf
 
-A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, and create an account to log in.
+A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, open any book's page, and create an account to save books to your own bookshelf.
 
 It comes in two parts that run side by side:
 
 | Folder | What it is | Built with |
 |---|---|---|
-| [`backend/`](backend/) | The API: books, genres and accounts, stored in PostgreSQL | FastAPI, SQLAlchemy, Alembic |
+| [`backend/`](backend/) | The API: books, genres, accounts and bookshelves, stored in PostgreSQL | FastAPI, SQLAlchemy, Alembic |
 | [`frontend/book_lib/`](frontend/book_lib/) | The website you open in the browser | React, Vite, Tailwind CSS, React Router |
 
 ## What you need
@@ -65,16 +65,19 @@ The browser only ever talks to the website, on `localhost:5173`. Whenever the pa
 browser ──► localhost:5173 (Vite) ──/api/...──► localhost:8000 (FastAPI) ──► PostgreSQL
 ```
 
-The books and genres live only in the database. The website asks for them each time a page needs them:
+The books, genres and bookshelves live only in the database. The website asks for them each time a page needs them:
 
 | Page | Asks for |
 |---|---|
 | Every page | `GET /api/auth/me`, once when the site opens, to know who's logged in |
+| Every page, when logged in | `GET /api/me/shelf`, once after logging in, for the Save buttons and the bookshelf |
 | Home | `GET /api/books` and `GET /api/genres` for the "Find your next good read" row |
 | Library | `GET /api/books?…` with the search, filters and sort, and `GET /api/genres` for the sidebar |
+| A book (`/books/moby-dick`) | `GET /api/books/moby-dick` and `GET /api/genres`. Save and Remove send `PUT` and `DELETE /api/me/shelf/moby-dick` |
+| My bookshelf | The saved books it already has, and `GET /api/genres`. Remove sends `DELETE /api/me/shelf/…` |
 | Log in, Join | `POST /api/auth/login`, `POST /api/auth/register` |
 
-If the API isn't running, the website still opens: the library and the home page's book row say they couldn't reach the books, and the navbar shows you as logged out. Start the API, reload, and everything comes back.
+If the API isn't running, the website still opens: the library, the book pages and the home page's book row say they couldn't reach the books, and the navbar shows you as logged out. Start the API, reload, and everything comes back.
 
 ## Checks
 
