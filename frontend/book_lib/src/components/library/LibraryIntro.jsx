@@ -11,7 +11,8 @@ const LibraryIntro = ({ total }) => {
             Timeless stories, curious ideas, and a little something for every reader.
           </p>
         </div>
-        <p className="shrink-0 text-xs text-muted">{total} books. Endless places to go.</p>
+        {/* Until the API answers, we don't know the number yet, so leave the line out. */}
+        {total !== undefined && <p className="shrink-0 text-xs text-muted">{total} books. Endless places to go.</p>}
       </Container>
     </section>
   )

@@ -1,11 +1,11 @@
 import { Link } from 'react-router'
-import { GENRES } from '../../data/books'
 import BookCover from './BookCover'
 
 // variant="catalog" (library page): "Genre · Year" and then "Read book ↗".
 // variant="compact" (landing page): genre on the left and "Read ↗" on the right, on one line.
-const BookCard = ({ book, variant = 'catalog' }) => {
-  const genre = GENRES.find((g) => g.slug === book.genre)
+// `genres` is the list from GET /api/genres; the book only knows its genre's slug, like 'romance'.
+const BookCard = ({ book, genres, variant = 'catalog' }) => {
+  const genre = genres.find((g) => g.slug === book.genre)
   const titleSize = book.title.length > 28 ? 'text-[13px]' : 'text-[15px]'
 
   return (

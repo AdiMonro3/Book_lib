@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, Navigate } from 'react-router'
+import { useAuth } from '../auth/AuthContext'
 import FeaturedCovers from '../components/landing/FeaturedCovers'
 import Button from '../components/ui/Button'
 import Container from '../components/ui/Container'
+import { postJson } from '../lib/api'
 
 // One page, two modes: "login" (/login) and "join" (/join). Only the words differ.
 const COPY = {
@@ -11,6 +13,7 @@ const COPY = {
     title: 'Log in to your shelf.',
     intro: 'Pick up right where you left off.',
     button: 'Log in',
+    sendingButton: 'Logging in…',
     switchText: 'New to Shelf?',
     switchLink: 'Create a free account',
     switchTo: '/join',
@@ -20,10 +23,17 @@ const COPY = {
     title: 'Start your reading life.',
     intro: 'Build your own bookshelf, save your favorites, and find your way back to every story.',
     button: 'Create free account',
+    sendingButton: 'Creating your account…',
     switchText: 'Already have an account?',
     switchLink: 'Log in',
     switchTo: '/login',
   },
+}
+
+// Where each form is sent. Both answer with the shelf_session cookie, so either way you end up logged in.
+const ENDPOINTS = {
+  login: '/api/auth/login',
+  join: '/api/auth/register',
 }
 
 const labelClass = 'text-xs font-medium'
@@ -36,25 +46,40 @@ const AuthPage = ({ mode }) => {
   const copy = COPY[mode]
   const [showPassword, setShowPassword] = useState(false)
   const [passwordError, setPasswordError] = useState('')
-  const [submitted, setSubmitted] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [isSending, setIsSending] = useState(false)
+  const { user, setUser } = useAuth()
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
     // The browser has already checked that every field is filled in and the email looks real.
-    const password = new FormData(event.currentTarget).get('password')
+    // { name, email, password } on the Join page, { email, password } on Log in.
+    const details = Object.fromEntries(new FormData(event.currentTarget))
+    setPasswordError('')
+    setFormError('')
 
     // New accounts need a long enough password. (At login we don't judge an existing password.)
-    if (mode === 'join' && password.length < MIN_PASSWORD_LENGTH) {
+    if (mode === 'join' && details.password.length < MIN_PASSWORD_LENGTH) {
       setPasswordError(`Your password needs at least ${MIN_PASSWORD_LENGTH} characters.`)
-      setSubmitted(false)
       return
     }
 
-    setPasswordError('')
-    // When the backend exists, this is where we send the details to it, e.g.
-    //   fetch('/api/login', { method: 'POST', body: new FormData(event.currentTarget) })
-    setSubmitted(true)
+    setIsSending(true)
+    try {
+      // The answer is the account, { id, name, email }. Tell the whole site who's logged in now.
+      const account = await postJson(ENDPOINTS[mode], details)
+      setUser(account)
+    } catch (error) {
+      // The server's own words, like "Wrong email or password."
+      setFormError(error.message)
+    } finally {
+      setIsSending(false)
+    }
   }
+
+  // Logged in already, or just now: this page isn't for you any more. `replace` swaps /login for /library
+  // in the history, so the Back button doesn't bring you back to a form you can't use.
+  if (user) return <Navigate to="/library" replace />
 
   return (
     <Container className="grid gap-12 py-12 lg:grid-cols-2 lg:items-center lg:py-16">
@@ -129,16 +154,16 @@ const AuthPage = ({ mode }) => {
             )}
           </div>
 
-          <Button type="submit" className="mt-2 w-full">
-            {copy.button}
+          {/* Greyed out while we wait, so a second click can't send the form twice. */}
+          <Button type="submit" disabled={isSending} className="mt-2 w-full disabled:cursor-wait disabled:opacity-70">
+            {isSending ? copy.sendingButton : copy.button}
           </Button>
         </form>
 
-        {/* There's no server yet, so be honest instead of pretending to sign in. */}
-        {submitted && (
-          <p role="status" className="mt-4 rounded-control bg-mist px-4 py-3 text-xs leading-relaxed">
-            Thanks! Accounts aren’t switched on yet. Once the Shelf server is connected, this form will{' '}
-            {mode === 'login' ? 'log you in' : 'create your account'}.
+        {/* What went wrong, in the server's words, like "An account with this email already exists." */}
+        {formError && (
+          <p role="alert" className="mt-4 rounded-control bg-mist px-4 py-3 text-xs leading-relaxed text-rust">
+            {formError}
           </p>
         )}
 

@@ -112,11 +112,34 @@ Goal: people can create an account, log in, stay logged in and log out. This mat
 | A3 | Logging in and out | `uv add pyjwt`, `JWT_SECRET` / `COOKIE_SECURE` settings, token helpers in `security.py`, `POST /api/auth/login` (sets the cookie), `POST /api/auth/logout` (204, clears it); register logs you in too | JWTs (header, payload, signature), expiry, cookies (`httponly`, `samesite`, `secure`, `max_age`), why one error message for both mistakes |
 | A4 | Who's logged in? | `get_current_user` dependency reading the cookie, `CurrentUser` type, `GET /api/auth/me`; tests for no cookie / tampered / expired tokens; README + `/docs` | Dependencies that depend on dependencies, 401 vs 403, testing with cookies |
 
+## Phase 3: Connect the frontend (lessons C1–C4)
+Goal: the website in `frontend/book_lib` gets its books from the API instead of its own copy of the catalog, and the Log in and Join pages really create accounts and log people in.
+
+**Status: done (2026-12-06).** The user typed C1 and C2; C3 and C4 were put into the project on request. Running both servers is described in the root `README.md`.
+
+| Topic | Choice | Why |
+|---|---|---|
+| Two servers while developing | Vite (`npm run dev`, port 5173) serves the React app; FastAPI (`uv run fastapi dev`, port 8000) serves the data. `server.proxy` in `vite.config.js` passes every `/api/...` request on to port 8000 | The browser only ever talks to `localhost:5173`, so there's no CORS to set up, and the `SameSite=Lax` login cookie is sent with every request |
+| Fetching | `useEffect` + `fetch` in one custom hook, `useApi(path)` → `{ data, error, isLoading }`. Each request has an `AbortController`, and the effect's cleanup cancels it. `useBooks(filters)` is `useApi` with the filters turned into a query string | The React basics, with no extra library. Cancelling means a slow old answer can never replace a newer one. One hook means one place to get loading and errors right |
+| Loading and errors | Before the first answer: an "Opening the library…" box. While newer results load: the old ones stay, faded (`aria-busy`). If the API can't be reached: a message and a Try again button | No jumping numbers or zeros that look real, and a stopped server never means a blank page |
+| Filters | Still in the URL (`useLibraryFilters` doesn't change). A year preset becomes `from`/`to` before the request | Links, bookmarks and the Back button keep working. Presets stay a frontend idea, as decided for v1 |
+| Who's logged in | A React context (`AuthProvider`) asks `GET /api/auth/me` once when the site opens and holds the user; log in, sign up and log out update it | Any component (navbar, pages) can see the user without passing props down every level. The cookie is httpOnly, so `/me` is the only way the page can know |
+| Form errors | Show the API's own `detail` message (409 "An account with this email already exists.", 401 "Wrong email or password.") | The server is the one that knows what went wrong |
+| Genres | Asked for with `useApi('/api/genres')` by the page that needs them (LibraryPage, PopularBooks) and passed down as a `genres` prop to `GenreFilter` and `BookCard`. The page waits for both books and genres | One request per page instead of one per card. Only one level of passing (FilterSidebar, BookGrid), so a context isn't worth it yet |
+| Home page books | `PopularBooks` fetches `/api/books` and picks `POPULAR_IDS` (kept in `data/books.js`, an editorial choice), skipping any id the catalog no longer has. Grey placeholder cards the same height as real ones until they arrive; a message if the API can't be reached | No backend change for 12 books. A real "popular" endpoint can replace it once the catalog grows |
+
+| # | Lesson | The user builds | New ideas |
+|---|---|---|---|
+| C1 | The library asks the API | `server.proxy` in `vite.config.js`; `hooks/useBooks.js`; `components/library/LibraryStatus.jsx`; `LibraryPage` shows the API's `books`, `total` and `genreCounts`; `LibraryIntro` waits for the total; `catalog.js` drops `filterBooks`, `sortBooks` and `countByGenre` | Origins, CORS and proxies; `fetch`, promises, `async`/`await`; `URLSearchParams`; `useEffect`, dependencies and cleanup; `AbortController`; StrictMode's double effect; loading and error states |
+| C2 | Signing up and logging in for real | `lib/api.js` (`postJson`, and an `ApiError` that carries the server's `detail` and the status); `AuthPage.handleSubmit` posts to `/api/auth/register` or `/api/auth/login`, disables the button while it waits, shows the server's error, and goes to the library when it works | POST with a JSON body, `Content-Type`, status codes in the browser, `try`/`catch`/`finally`, `useNavigate`, a cookie set through the proxy |
+| C3 | The site knows who's logged in | `auth/AuthContext.js` (`createContext` + `useAuth()`) and `auth/AuthProvider.jsx` (holds `user`, asks `/api/auth/me` on start, `logOut`); the Navbar shows the name and Log out instead of Log in / Join; AuthPage updates the context and sends logged-in people away from `/login` and `/join` | Context and providers, lifting state up, 401 meaning "nobody is logged in" rather than an error |
+| C4 | One source of truth | `hooks/useApi.js` (the fetch logic from `useBooks`, which becomes one line); the genre list (sidebar and book cards) from `/api/genres`, passed down as props; the home page's popular books from `/api/books`, with placeholder cards and an error message; `BOOKS` and `GENRES` leave `data/books.js`, which keeps only the home page's hand-picked content and the year presets (the `Book` typedef moves to `useBooks.js`); root `README.md`: running both servers | Reusing hooks, renaming while destructuring (`data: genres`), removing duplicated data, `filter(Boolean)`, placeholders that hold the layout |
+
 ## Later phases (after Accounts, each its own lesson series)
 1. **Accounts:** now Phase 2, above.
 2. **Publisher covers:** `role` (reader / publisher / admin) and `book.publisher_id`; an admin CLI command promotes a user to publisher; `POST /api/books/{id}/cover` (multipart); Pillow checks type and size (≤ 5 MB) and resizes to 390×490 WebP; saved under `uploads/covers/` and served as static files; this sets `coverUrl`.
 3. **Bookshelf:** a `ShelfItem` table; `GET / POST / DELETE /api/me/shelf`.
-4. **Connect the frontend:** Vite dev proxy `/api` → `http://localhost:8000`; `LibraryPage` fetches `/api/books` with its URL params, with loading and error states; `AuthPage.handleSubmit` calls the auth API.
+4. **Connect the frontend:** now Phase 3, above.
 5. **Deploy:** production Postgres, CORS if the frontend and backend live on different domains, rate-limiting login.
 
 ## Verification (end of v1)

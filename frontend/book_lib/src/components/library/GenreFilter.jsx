@@ -1,5 +1,3 @@
-import { GENRES } from '../../data/books'
-
 // One row: a real checkbox (hidden but still usable by keyboard and screen readers),
 // a drawn box that copies its state, the label, and the count on the right.
 const GenreRow = ({ label, count, checked, onChange }) => {
@@ -18,7 +16,8 @@ const GenreRow = ({ label, count, checked, onChange }) => {
   )
 }
 
-const GenreFilter = ({ selected, counts, total, onToggle, onClear }) => {
+// `genres` comes from GET /api/genres: [{ slug: 'romance', label: 'Romance' }, …] in sidebar order.
+const GenreFilter = ({ genres, selected, counts, total, onToggle, onClear }) => {
   return (
     <fieldset className="mt-6">
       <legend className="text-sm font-bold">Genre</legend>
@@ -27,7 +26,7 @@ const GenreFilter = ({ selected, counts, total, onToggle, onClear }) => {
         {/* "All genres" is ticked when nothing else is. Clicking it clears the selection. */}
         <GenreRow label="All genres" count={total} checked={selected.length === 0} onChange={onClear} />
 
-        {GENRES.map((genre) => (
+        {genres.map((genre) => (
           <GenreRow
             key={genre.slug}
             label={genre.label}

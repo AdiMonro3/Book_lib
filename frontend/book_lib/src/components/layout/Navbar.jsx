@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, NavLink } from 'react-router'
 import searchIcon from '../../assets/icons/search.svg'
+import { useAuth } from '../../auth/AuthContext'
 import Button from '../ui/Button'
 import Container from '../ui/Container'
 
@@ -19,6 +20,17 @@ const mobileLinkClass = ({ isActive }) =>
 const Navbar = () => {
   const [menuOpen, setMenuOpen] = useState(false)
   const closeMenu = () => setMenuOpen(false)
+  const { user, logOut } = useAuth()
+
+  const handleLogOut = async () => {
+    closeMenu()
+    try {
+      await logOut()
+    } catch (error) {
+      // The server never got the message, so you're still logged in. Say why nothing changed.
+      window.alert(error.message)
+    }
+  }
 
   return (
     <header>
@@ -51,12 +63,25 @@ const Navbar = () => {
             >
               <img src={searchIcon} alt="" className="size-[22px]" />
             </Link>
-            <Link to="/login" className="hidden text-sm sm:block">
-              Log in
-            </Link>
-            <div className="hidden sm:block">
-              <Button to="/join">Join for free</Button>
-            </div>
+            {/* Nothing here while we're still asking the API, so the wrong links never flash up. */}
+            {user === null && (
+              <>
+                <Link to="/login" className="hidden text-sm sm:block">
+                  Log in
+                </Link>
+                <div className="hidden sm:block">
+                  <Button to="/join">Join for free</Button>
+                </div>
+              </>
+            )}
+            {user && (
+              <>
+                <span className="hidden text-sm text-muted sm:block">Hi, {user.name.split(' ')[0]}</span>
+                <button type="button" className="hidden cursor-pointer text-sm hover:text-forest sm:block" onClick={handleLogOut}>
+                  Log out
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -87,14 +112,24 @@ const Navbar = () => {
                 {link.label}
               </NavLink>
             ))}
-            <div className="sm:hidden">
-              <Link to="/login" className="block py-3 text-base text-muted" onClick={closeMenu}>
-                Log in
-              </Link>
-              <Button to="/join" className="my-3 w-full" onClick={closeMenu}>
-                Join for free
-              </Button>
-            </div>
+            {user === null && (
+              <div className="sm:hidden">
+                <Link to="/login" className="block py-3 text-base text-muted" onClick={closeMenu}>
+                  Log in
+                </Link>
+                <Button to="/join" className="my-3 w-full" onClick={closeMenu}>
+                  Join for free
+                </Button>
+              </div>
+            )}
+            {user && (
+              <div className="sm:hidden">
+                <p className="py-3 text-base text-muted">Logged in as {user.name}</p>
+                <button type="button" className="block cursor-pointer py-3 text-base" onClick={handleLogOut}>
+                  Log out
+                </button>
+              </div>
+            )}
           </nav>
         )}
       </Container>

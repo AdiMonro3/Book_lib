@@ -4,6 +4,7 @@ import YearFilter from './YearFilter'
 
 const FilterSidebar = ({
   filters,
+  genres,
   genreCounts,
   genreTotal,
   onToggleGenre,
@@ -44,6 +45,7 @@ const FilterSidebar = ({
         </div>
 
         <GenreFilter
+          genres={genres}
           selected={filters.genres}
           counts={genreCounts}
           total={genreTotal}
