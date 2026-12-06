@@ -21,5 +21,9 @@ class Settings(BaseSettings):
     # set COOKIE_SECURE=true in .env once the site is deployed with https.
     cookie_secure: bool = False
 
+    # Where uploaded files (the covers) are kept: backend/uploads/, which git ignores.
+    # Set UPLOADS_DIR in .env to keep them somewhere else.
+    uploads_dir: Path = BACKEND_DIR / "uploads"
+
 
 settings = Settings()

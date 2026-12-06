@@ -46,17 +46,18 @@ const GeneratedCover = ({ book, className }) => {
 
 // className sets the biggest it gets: 195px wide on the cards, bigger on a book's own page.
 const BookCover = ({ book, className = 'max-w-[195px]' }) => {
-  // Remembers whether the uploaded image failed to load (deleted file, server down, bad link…).
-  const [imageFailed, setImageFailed] = useState(false)
+  // The uploaded image that failed to load (deleted file, server down, bad link…), if one did.
+  // It's the URL rather than true/false, so a new cover (a new URL) gets its own chance.
+  const [failedUrl, setFailedUrl] = useState(null)
 
-  if (book.coverUrl && !imageFailed) {
+  if (book.coverUrl && book.coverUrl !== failedUrl) {
     return (
       <img
         src={book.coverUrl}
         alt={`Cover of ${book.title}`}
         loading="lazy"
         className={`${SHAPE} ${className} object-cover`}
-        onError={() => setImageFailed(true)}
+        onError={() => setFailedUrl(book.coverUrl)}
       />
     )
   }

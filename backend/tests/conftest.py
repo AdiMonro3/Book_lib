@@ -6,12 +6,13 @@ Every test talks to the shelf_test database, never to your real shelf database.
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, make_url, text
+from sqlalchemy import create_engine, make_url, text, update
 from sqlalchemy.orm import Session
 
 from backend.config import BACKEND_DIR, settings
 from backend.db import get_session
 from backend.main import app
+from backend.models import Book
 from backend.seed import seed
 
 # Your normal DB_URL with only the database name changed: .../shelf → .../shelf_test
@@ -47,8 +48,27 @@ def fresh_test_database(alembic_config):
     seed(test_engine)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def uploads_in_a_temporary_folder(tmp_path_factory):
+    """Covers uploaded by the tests go to a temporary folder, never to backend/uploads/."""
+    settings.uploads_dir = tmp_path_factory.mktemp("uploads")
+
+
 @pytest.fixture
 def db_session():
     """A session on shelf_test, for tests that look at the saved rows themselves."""
     with Session(test_engine) as session:
         yield session
+
+
+@pytest.fixture
+def books_back_as_they_were(db_session):
+    """After the test, every book has a drawn cover and no publisher again.
+
+    The books are shared by every test, and test_books.py expects them as books.json has them.
+    """
+    yield
+    # A test that hit a database error leaves the session needing a rollback first.
+    db_session.rollback()
+    db_session.execute(update(Book).values(cover_url=None, publisher_id=None))
+    db_session.commit()

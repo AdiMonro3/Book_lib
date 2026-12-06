@@ -48,8 +48,11 @@ def test_register_creates_an_account():
     assert response.status_code == 201
     assert data["name"] == "Ada Lovelace"
     assert data["email"] == "ada@example.com"
-    # Only these three keys: no password, and no hash either.
-    assert sorted(data) == ["email", "id", "name"]
+    # Everyone who joins is a reader. Only the admin command makes publishers.
+    assert data["role"] == "reader"
+    assert data["isAdmin"] is False
+    # Only these keys: no password, and no hash either.
+    assert sorted(data) == ["email", "id", "isAdmin", "name", "role"]
 
 
 def test_the_password_is_saved_only_as_a_hash(db_session):

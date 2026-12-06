@@ -5,3 +5,6 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+
+# Covers that publishers uploaded: they live on the server, not in git
+uploads/

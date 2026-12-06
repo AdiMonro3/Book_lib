@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 
 /**
  * Who's logged in, shared with every component inside <AuthProvider>.
- * The value is { user, setUser, logOut }; AuthProvider.jsx fills it in.
+ * The value is { user, setUser, logOut, refreshUser }; AuthProvider.jsx fills it in.
  */
 export const AuthContext = createContext(null)
 

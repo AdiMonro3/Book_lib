@@ -114,6 +114,12 @@ const ShelfProvider = ({ children }) => {
     updateShelf(shelfId, (shelf) => ({ ...shelf, bookIds: shelf.bookIds.filter((id) => id !== bookId) }))
   }
 
+  // A book changed somewhere else (its publisher uploaded a new cover): show the new version here too.
+  const refreshBook = (book) => {
+    if (!books) return
+    update((old) => ({ books: old.books.map((saved) => (saved.id === book.id ? book : saved)) }))
+  }
+
   const value = {
     books,
     shelves,
@@ -126,6 +132,7 @@ const ShelfProvider = ({ children }) => {
     deleteShelf,
     addToShelf,
     removeFromShelf,
+    refreshBook,
   }
 
   return <ShelfContext value={value}>{children}</ShelfContext>

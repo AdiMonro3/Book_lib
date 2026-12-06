@@ -25,6 +25,7 @@ const FOOTER_COLUMN=[
             { label: 'Our story', to: '/about' },
             { label: 'Help & support', to: '/help' },
             { label: 'Get in touch', to: '/contact' },
+            { label: 'For publishers', to: '/publisher' },
         ],
     },
 ]

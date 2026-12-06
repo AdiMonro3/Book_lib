@@ -1,12 +1,12 @@
 # Shelf
 
-A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, open any book's page, and create an account to save books to your own bookshelf and sort them into shelves you name yourself, like playlists.
+A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, open any book's page, and create an account to save books to your own bookshelf and sort them into shelves you name yourself, like playlists. Readers can apply to become publishers, and once an admin approves them, upload a real cover for each book they publish.
 
 It comes in two parts that run side by side:
 
 | Folder | What it is | Built with |
 |---|---|---|
-| [`backend/`](backend/) | The API: books, genres, accounts and bookshelves, stored in PostgreSQL | FastAPI, SQLAlchemy, Alembic |
+| [`backend/`](backend/) | The API: books, genres, accounts, bookshelves and covers, stored in PostgreSQL | FastAPI, SQLAlchemy, Alembic, Pillow |
 | [`frontend/book_lib/`](frontend/book_lib/) | The website you open in the browser | React, Vite, Tailwind CSS, React Router |
 
 ## What you need
@@ -76,7 +76,12 @@ The books, genres and bookshelves live only in the database. The website asks fo
 | A book (`/books/moby-dick`) | `GET /api/books/moby-dick` and `GET /api/genres`. Save and Remove send `PUT` and `DELETE /api/me/shelf/moby-dick` |
 | Add to a shelf (`/books/moby-dick/shelves`) | `GET /api/books/moby-dick`. Add and Remove send `PUT` and `DELETE /api/me/shelves/{id}/books/moby-dick` |
 | My bookshelf (`/bookshelf`, `/bookshelf?shelf=3`) | The saved books and shelves it already has, and `GET /api/genres`. New shelf, Rename and Delete shelf send `POST`, `PATCH` and `DELETE /api/me/shelves/…` |
+| Publisher (`/publisher`), for a reader | `GET /api/me/publisher-application` and `GET /api/me/publisher-application/books`. Send application and Withdraw send `POST` and `DELETE /api/me/publisher-application` |
+| Publisher (`/publisher`), for a publisher | `GET /api/publisher/books`. Save cover and Remove cover send `PUT` and `DELETE /api/publisher/books/moby-dick/cover` |
+| Admin (`/admin`, for admins) | `GET /api/admin/applications`. Approve and Reject send `POST /api/admin/applications/{id}/approve` and `…/reject` |
 | Log in, Join | `POST /api/auth/login`, `POST /api/auth/register` |
+
+Uploaded covers load from `/api/covers/…`, wherever a book appears. Books without one get a drawn cover. How readers become publishers, and how to make yourself the first admin, is in [Becoming a publisher](backend/README.md#becoming-a-publisher).
 
 If the API isn't running, the website still opens: the library, the book pages and the home page's book row say they couldn't reach the books, and the navbar shows you as logged out. Start the API, reload, and everything comes back.
 

@@ -23,6 +23,14 @@ def test_docs_list_every_endpoint():
         "/api/me/shelves",
         "/api/me/shelves/{shelf_id}",
         "/api/me/shelves/{shelf_id}/books/{book_id}",
+        "/api/publisher/books",
+        "/api/publisher/books/{book_id}/cover",
+        "/api/covers/{filename}",
+        "/api/me/publisher-application",
+        "/api/me/publisher-application/books",
+        "/api/admin/applications",
+        "/api/admin/applications/{application_id}/approve",
+        "/api/admin/applications/{application_id}/reject",
     ]
 
 

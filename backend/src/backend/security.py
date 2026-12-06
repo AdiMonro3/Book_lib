@@ -83,3 +83,25 @@ def get_current_user(session: SessionDep, token: SessionCookie = None) -> User:
 
 # Add a `user: CurrentUser` parameter to any endpoint, and only logged-in people get in.
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_current_publisher(user: CurrentUser) -> User:
+    """The logged-in user, if they're a publisher. Answers 403 for everyone else."""
+    if user.role != "publisher":
+        raise HTTPException(status_code=403, detail="Only publishers can do this.")
+    return user
+
+
+# Like CurrentUser, but only publishers get in: 401 if nobody is logged in, 403 for readers.
+CurrentPublisher = Annotated[User, Depends(get_current_publisher)]
+
+
+def get_current_admin(user: CurrentUser) -> User:
+    """The logged-in user, if they're an admin. Answers 403 for everyone else."""
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only admins can do this.")
+    return user
+
+
+# Like CurrentUser, but only admins get in: 401 if nobody is logged in, 403 for the rest.
+CurrentAdmin = Annotated[User, Depends(get_current_admin)]

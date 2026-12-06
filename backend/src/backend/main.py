@@ -1,11 +1,23 @@
 from fastapi import FastAPI
 
-from backend.routers import auth, books, genres, health, shelf, shelves
+from backend.routers import (
+    applications,
+    auth,
+    books,
+    covers,
+    genres,
+    health,
+    publisher,
+    review,
+    shelf,
+    shelves,
+)
 
 DESCRIPTION = """
 The API behind the **Shelf** website: search, filter and sort classic books,
 create an account to log in, save books to your own bookshelf, and sort them
-into shelves you name yourself.
+into shelves you name yourself. Readers can apply to become publishers; once an
+admin approves them, publishers can upload covers for their books.
 
 All data lives in PostgreSQL. JSON keys are camelCase (`coverUrl`, `genreCounts`),
 so the frontend can use them as they are.
@@ -24,6 +36,16 @@ TAGS = [
         "name": "shelves",
         "description": 'Shelves you name yourself, like "Favourites": sections of your bookshelf.',
     },
+    {
+        "name": "publisher",
+        "description": "For publisher accounts: the books you publish, and their covers.",
+    },
+    {"name": "covers", "description": "The cover images publishers uploaded."},
+    {
+        "name": "applications",
+        "description": "Apply to become a publisher, and see how it's going.",
+    },
+    {"name": "admin", "description": "For admins: approve or reject applications."},
 ]
 
 app = FastAPI(
@@ -39,3 +61,7 @@ app.include_router(books.router)
 app.include_router(auth.router)
 app.include_router(shelf.router)
 app.include_router(shelves.router)
+app.include_router(publisher.router)
+app.include_router(covers.router)
+app.include_router(applications.router)
+app.include_router(review.router)

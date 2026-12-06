@@ -11,6 +11,14 @@ const NAV_LINKS = [
   { label: 'My bookshelf', to: '/bookshelf' },
 ]
 
+// Publishers get a link to the page where they upload their books' covers, and admins one to the
+// page where they review applications. (Readers find "For publishers" in the footer.)
+const linksFor = (user) => [
+  ...NAV_LINKS,
+  ...(user?.role === 'publisher' ? [{ label: 'Publisher', to: '/publisher' }] : []),
+  ...(user?.isAdmin ? [{ label: 'Admin', to: '/admin' }] : []),
+]
+
 const linkClass = ({ isActive }) =>
   isActive ? 'font-bold text-forest' : 'text-muted transition-colors hover:text-forest'
 
@@ -21,6 +29,7 @@ const Navbar = () => {
   const [menuOpen, setMenuOpen] = useState(false)
   const closeMenu = () => setMenuOpen(false)
   const { user, logOut } = useAuth()
+  const links = linksFor(user)
 
   const handleLogOut = async () => {
     closeMenu()
@@ -45,8 +54,9 @@ const Navbar = () => {
           </div>
 
           {/* MIDDLE: page links (only on wide screens) */}
-          <nav aria-label="Main" className="hidden gap-12 text-sm lg:flex">
-            {NAV_LINKS.map((link) => (
+          {/* Closer together when a publisher or admin has extra links, so they still fit at 1024px. */}
+          <nav aria-label="Main" className={`hidden text-sm lg:flex ${links.length > 3 ? 'gap-8 xl:gap-12' : 'gap-12'}`}>
+            {links.map((link) => (
               <NavLink key={link.to} to={link.to} end={link.to === '/'} className={linkClass}>
                 {link.label}
               </NavLink>
@@ -101,7 +111,7 @@ const Navbar = () => {
         {/* MOBILE MENU: only drawn while it's open, and never on wide screens */}
         {menuOpen && (
           <nav id="mobile-menu" aria-label="Main" className="border-b border-rule py-2 lg:hidden">
-            {NAV_LINKS.map((link) => (
+            {links.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}

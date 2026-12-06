@@ -37,18 +37,13 @@ export const getJson = async (path, signal) => {
 }
 
 /**
- * Sends a request with this method (POST, PUT, DELETE), with `body` as JSON if there is one,
- * and returns the JSON answer, or null when there's none (like a 204). Throws an ApiError if it doesn't work.
+ * Sends one request and returns the JSON answer, or null when there's none (like a 204).
+ * Throws an ApiError if it doesn't work. sendJson and sendForm both use it.
  */
-export const sendJson = async (method, path, body) => {
+const send = async (path, options) => {
   let response
   try {
-    response = await fetch(path, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      // JSON.stringify(undefined) is undefined, so a request without a body sends none.
-      body: JSON.stringify(body),
-    })
+    response = await fetch(path, options)
   } catch {
     // No answer at all: the connection is down.
     throw new ApiError(0, 'We couldn’t reach Shelf. Check your connection and try again.')
@@ -59,6 +54,24 @@ export const sendJson = async (method, path, body) => {
   if (!response.ok) throw new ApiError(response.status, messageFrom(data?.detail))
   return data
 }
+
+/**
+ * Sends a request with this method (POST, PUT, DELETE), with `body` as JSON if there is one,
+ * and returns the JSON answer, or null when there's none (like a 204). Throws an ApiError if it doesn't work.
+ */
+export const sendJson = (method, path, body) =>
+  send(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    // JSON.stringify(undefined) is undefined, so a request without a body sends none.
+    body: JSON.stringify(body),
+  })
+
+/**
+ * Sends a form that holds a file, like a cover image. There's no Content-Type here on purpose:
+ * the browser sets it itself (multipart/form-data, plus the boundary that separates the parts).
+ */
+export const sendForm = (method, path, formData) => send(path, { method, body: formData })
 
 /** POSTs `body` as JSON: sendJson for the forms and logging out. */
 export const postJson = (path, body) => sendJson('POST', path, body)

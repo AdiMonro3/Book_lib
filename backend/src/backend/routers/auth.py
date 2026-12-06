@@ -22,6 +22,17 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 WRONG_LOGIN = "Wrong email or password."
 
 
+def to_user_read(user: User) -> UserRead:
+    """The account as the API shows it: no password hash."""
+    return UserRead(
+        id=user.id,
+        name=user.name,
+        email=user.email,
+        role=user.role,
+        is_admin=user.is_admin,
+    )
+
+
 def set_session_cookie(response: Response, user: User) -> None:
     """Log the browser in: send it a cookie holding a fresh token for this user."""
     response.set_cookie(
@@ -58,7 +69,7 @@ def register(sign_up: SignUp, response: Response, session: SessionDep) -> UserRe
         ) from None
 
     set_session_cookie(response, user)
-    return UserRead(id=user.id, name=user.name, email=user.email)
+    return to_user_read(user)
 
 
 @router.post(
@@ -78,7 +89,7 @@ def login(log_in: LogIn, response: Response, session: SessionDep) -> UserRead:
         raise HTTPException(status_code=401, detail=WRONG_LOGIN)
 
     set_session_cookie(response, user)
-    return UserRead(id=user.id, name=user.name, email=user.email)
+    return to_user_read(user)
 
 
 @router.post("/logout", status_code=204)
@@ -95,4 +106,4 @@ def logout(response: Response) -> None:
 )
 def me(user: CurrentUser) -> UserRead:
     """The account that's logged in. The page asks this, because it can't read the cookie."""
-    return UserRead(id=user.id, name=user.name, email=user.email)
+    return to_user_read(user)
