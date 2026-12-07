@@ -105,3 +105,16 @@ def get_current_admin(user: CurrentUser) -> User:
 
 # Like CurrentUser, but only admins get in: 401 if nobody is logged in, 403 for the rest.
 CurrentAdmin = Annotated[User, Depends(get_current_admin)]
+
+
+def get_current_uploader(user: CurrentUser) -> User:
+    """The logged-in user, if they may upload books: publishers and admins. 403 for the rest."""
+    if user.role != "publisher" and not user.is_admin:
+        raise HTTPException(
+            status_code=403, detail="Only publishers and admins can upload books."
+        )
+    return user
+
+
+# Like CurrentUser, but only publishers and admins get in.
+CurrentUploader = Annotated[User, Depends(get_current_uploader)]

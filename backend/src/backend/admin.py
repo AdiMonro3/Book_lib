@@ -9,20 +9,27 @@ server (with the database password in .env) is the admin. Run them from backend/
     uv run python -m backend.admin take-book moby-dick
     uv run python -m backend.admin make-reader ada@example.com
     uv run python -m backend.admin list
+    uv run python -m backend.admin publish-epub data/epubs/moby-dick.epub you@example.com --book moby-dick
+    uv run python -m backend.admin publish-epub book.epub you@example.com --year 1924 --genre childrens-fiction
 
 Readers normally become publishers by applying on the website, and an admin approves
 them on the /admin page. make-publisher and give-book do the same by hand.
+
+publish-epub does what uploading an EPUB on the website and publishing it does, in one go.
 """
 
 import argparse
 import sys
+from pathlib import Path
 
+from fastapi import HTTPException
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from backend import db
 from backend.catalog import ALPHABETICAL
 from backend.models import Book, User
+from backend.uploads import MAX_BYTES, create_upload, find_book_for, problems, publish
 
 
 class AdminError(Exception):
@@ -144,6 +151,53 @@ def list_publishers(session: Session) -> str:
     return "\n".join(lines)
 
 
+def publish_epub(
+    session: Session,
+    path: str,
+    email: str,
+    book_id: str | None = None,
+    year: int | None = None,
+    genre: str | None = None,
+) -> str:
+    """Upload an EPUB as this admin and publish it straight away: a new book, or (with
+    book_id) the text of an existing one. Like uploading it on the website and publishing."""
+    admin = find_account(session, email)
+    if not admin.is_admin:
+        raise AdminError(
+            f"{admin.email} isn't an admin. First run: make-admin {admin.email}"
+        )
+    file = Path(path)
+    if not file.is_file():
+        raise AdminError(f"There's no file at {path}.")
+    if file.stat().st_size > MAX_BYTES:
+        raise AdminError("That EPUB is bigger than 25 MB.")
+
+    try:
+        book = find_book_for(session, admin, book_id) if book_id else None
+        upload = create_upload(session, admin, file.read_bytes(), file.name, book)
+        changes = {
+            key: value for key, value in [("year", year), ("genre", genre)] if value
+        }
+        if changes:
+            upload.details = {**upload.details, **changes}
+            session.commit()
+        missing = problems(session, upload)
+        if missing:
+            raise AdminError(
+                f"Saved as draft {upload.id}, but it can't be published yet. "
+                + " ".join(missing)
+                + f" Finish it at /uploads/{upload.id}, or run this again with --year and --genre."
+            )
+        book = publish(session, upload, admin)
+    except HTTPException as error:
+        raise AdminError(error.detail) from None
+
+    chapters = (
+        "1 chapter" if book.chapter_count == 1 else f"{book.chapter_count} chapters"
+    )
+    return f"Published {book.title}: {chapters}, {book.word_count:,} words. Read it at /books/{book.id}/read"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m backend.admin",
@@ -173,6 +227,17 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("book_id", help="like moby-dick")
 
     commands.add_parser("list", help="list the publishers and their books")
+
+    command = commands.add_parser(
+        "publish-epub", help="upload an EPUB and publish it straight away"
+    )
+    command.add_argument("path", help="the .epub file")
+    command.add_argument("email", help="the admin it's published by")
+    command.add_argument(
+        "--book", help="the existing book it's the text of, like moby-dick"
+    )
+    command.add_argument("--year", type=int, help="the year it was first published")
+    command.add_argument("--genre", help="a genre slug, like childrens-fiction")
     return parser
 
 
@@ -193,6 +258,10 @@ def main(argv: list[str] | None = None, engine: Engine = db.engine) -> int:
                 message = give_book(session, args.book_id, args.email)
             elif args.command == "take-book":
                 message = take_book(session, args.book_id)
+            elif args.command == "publish-epub":
+                message = publish_epub(
+                    session, args.path, args.email, args.book, args.year, args.genre
+                )
             else:
                 message = list_publishers(session)
         except AdminError as error:

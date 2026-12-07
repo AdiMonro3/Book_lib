@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthContext'
 import BookCard from '../components/books/BookCard'
 import ShelfSidebar from '../components/bookshelf/ShelfSidebar'
 import ShelfNameForm from '../components/books/ShelfNameForm'
+import ContinueReading from '../components/reading/ContinueReading'
 import LibraryStatus from '../components/library/LibraryStatus'
 import Button from '../components/ui/Button'
 import Container from '../components/ui/Container'
@@ -131,6 +132,10 @@ const BookshelfPage = () => {
           {books && <p className="shrink-0 text-xs text-muted">{bookCount(books.length)} saved</p>}
         </Container>
       </section>
+
+      <Container className="empty:hidden [&:has(section)]:mt-9">
+        <ContinueReading heading="font-serif text-[28px] leading-tight" />
+      </Container>
 
       {isReady ? (
         // The same layout as the library: the list of shelves on the left, the books on the right.

@@ -104,4 +104,6 @@ def to_book_read(book: Book) -> BookRead:
             lines=book.cover_lines,
             title_size=book.cover_title_size,
         ),
+        description=book.description,
+        chapter_count=book.chapter_count,
     )

@@ -7,12 +7,13 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    Text,
     UniqueConstraint,
     false,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -51,6 +52,16 @@ class Book(Base):
     publisher_id: Mapped[int | None] = mapped_column(
         ForeignKey("user_account.id", ondelete="SET NULL"), index=True
     )
+
+    # From the EPUB its text came from: a few sentences about the book, and its language
+    # (like "en-GB"). Empty until an EPUB's text is published.
+    description: Mapped[str | None] = mapped_column(Text)
+    language: Mapped[str | None]
+
+    # How many chapters can be read, and all their words together (for "8% of the book").
+    # 0 until an EPUB's text is published: then the site says "Not available to read yet".
+    chapter_count: Mapped[int] = mapped_column(server_default="0")
+    word_count: Mapped[int] = mapped_column(server_default="0")
 
     # Filled in by PostgreSQL itself when the row is first saved.
     created_at: Mapped[datetime] = mapped_column(
@@ -213,4 +224,134 @@ class ApplicationBook(Base):
     )
     book_id: Mapped[str] = mapped_column(
         ForeignKey("book.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class Chapter(Base):
+    """One chapter of a book's text, as the reading room shows it."""
+
+    __tablename__ = "chapter"
+
+    # Delete the book, and its chapters go too.
+    book_id: Mapped[str] = mapped_column(
+        ForeignKey("book.id", ondelete="CASCADE"), primary_key=True
+    )
+    # 1 for the first chapter, 2 for the next...: its place in the book, and its address.
+    position: Mapped[int] = mapped_column(primary_key=True)
+
+    # "Chapter I", and "Down the Rabbit-Hole". Either may be empty, not both.
+    label: Mapped[str | None]
+    title: Mapped[str | None]
+    # The part of the book it's in, like "Part I". Empty for most books.
+    part: Mapped[str | None]
+
+    # The text, as safe HTML: only plain tags like <p> and <em>, with no attributes.
+    # epub_text.py makes it so; the reading room shows it as it is.
+    html: Mapped[str] = mapped_column(Text)
+    word_count: Mapped[int]
+    # The words in all the chapters before this one, for "8% of the book".
+    words_before: Mapped[int]
+
+
+class EpubUpload(Base):
+    """An EPUB a publisher or admin uploaded: a draft they check, until an admin publishes it."""
+
+    __tablename__ = "epub_upload"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('draft', 'submitted', 'published', 'rejected')",
+            name="ck_epub_upload_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Who uploaded it. Delete the account, and its uploads go too.
+    uploader_id: Mapped[int] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE"), index=True
+    )
+
+    # The file as it was uploaded, kept in uploads/epubs/ under a name we chose, so it can
+    # be read again if the importer improves. original_name is what it was called.
+    file_name: Mapped[str]
+    original_name: Mapped[str]
+
+    # "draft" while the uploader checks it. A publisher sends it for review ("submitted");
+    # an admin publishes it or rejects it (with a reason). Rejected ones can be sent again.
+    status: Mapped[str] = mapped_column(server_default="draft")
+
+    # The book whose text it is: an existing book, or (until it's published) None for a
+    # new one. Once published, always the book it went into.
+    book_id: Mapped[str | None] = mapped_column(
+        ForeignKey("book.id", ondelete="SET NULL"), index=True
+    )
+
+    # What was read from the EPUB, as corrected by hand: title, author, year, genre,
+    # description, language, use_cover, and (read-only) identifier, subjects, ebook_date.
+    details: Mapped[dict] = mapped_column(JSONB)
+    # Every chapter found: label, title, part, html, words, include (ticked or not).
+    chapters: Mapped[list] = mapped_column(JSONB)
+    # Things the person checking it should know, like "41 pictures were left out".
+    warnings: Mapped[list] = mapped_column(JSONB)
+    # The EPUB's cover, already made into a Shelf cover (see covers.py), or None.
+    cover_url: Mapped[str | None]
+
+    # Why an admin rejected it, for the uploader. Empty otherwise.
+    reason: Mapped[str | None]
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When and by which admin it was published or rejected.
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("user_account.id", ondelete="SET NULL")
+    )
+
+
+class ReadingProgress(Base):
+    """Where a reader stopped in a book: a chapter, and a paragraph in it."""
+
+    __tablename__ = "reading_progress"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE"), primary_key=True
+    )
+    book_id: Mapped[str] = mapped_column(
+        ForeignKey("book.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    # Not linked to the chapter table: if the book's text is replaced, the place stays,
+    # and the API keeps it inside the new chapters.
+    chapter: Mapped[int]
+    # Which paragraph is at the top of the screen: 0 is the first.
+    paragraph: Mapped[int]
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Bookmark(Base):
+    """A paragraph a reader saved, to come back to."""
+
+    __tablename__ = "bookmark"
+    __table_args__ = (
+        # One bookmark per paragraph: saving it again changes nothing.
+        UniqueConstraint("user_id", "book_id", "chapter", "paragraph"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("user_account.id", ondelete="CASCADE")
+    )
+    book_id: Mapped[str] = mapped_column(
+        ForeignKey("book.id", ondelete="CASCADE"), index=True
+    )
+    chapter: Mapped[int]
+    paragraph: Mapped[int]
+    # The start of the paragraph, so a list of bookmarks can show what each one is.
+    excerpt: Mapped[str]
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )

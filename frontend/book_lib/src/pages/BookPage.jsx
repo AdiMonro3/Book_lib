@@ -3,6 +3,7 @@ import BookCover from '../components/books/BookCover'
 import BookNotFound from '../components/books/BookNotFound'
 import SaveButton from '../components/books/SaveButton'
 import LibraryStatus from '../components/library/LibraryStatus'
+import { BookContents, ReadButton } from '../components/reading/BookReading'
 import Container from '../components/ui/Container'
 import useApi from '../hooks/useApi'
 
@@ -45,6 +46,7 @@ const BookPage = () => {
           </p>
           <h1 className="mt-4 font-serif text-[36px] leading-tight text-balance sm:text-[48px]">{book.title}</h1>
           <p className="mt-3 text-[17px] text-muted">by {book.author}</p>
+          {book.description && <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-muted">{book.description}</p>}
 
           <dl className="mt-8 grid max-w-sm grid-cols-[auto_1fr] gap-x-8 gap-y-3 border-t border-rule pt-6 text-sm">
             <dt className="text-muted">Genre</dt>
@@ -55,13 +57,24 @@ const BookPage = () => {
             </dd>
             <dt className="text-muted">First published</dt>
             <dd>{book.year}</dd>
+            {book.chapterCount > 0 && (
+              <>
+                <dt className="text-muted">Chapters</dt>
+                <dd>{book.chapterCount}</dd>
+              </>
+            )}
           </dl>
 
           <div className="mt-8">
+            <ReadButton book={book} />
+          </div>
+          <div className="mt-6">
             <SaveButton book={book} />
           </div>
         </div>
       </div>
+
+      {book.chapterCount > 0 && <BookContents book={book} />}
     </Container>
   )
 }

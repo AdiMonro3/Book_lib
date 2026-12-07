@@ -1,6 +1,8 @@
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query
+from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from backend.catalog import (
     SortOption,
@@ -10,10 +12,25 @@ from backend.catalog import (
     to_book_read,
 )
 from backend.db import SessionDep
-from backend.models import Book
-from backend.schemas import BookList, BookRead, ErrorMessage
+from backend.models import Book, Chapter
+from backend.schemas import (
+    BookContents,
+    BookList,
+    BookRead,
+    ChapterInfo,
+    ChapterText,
+    ErrorMessage,
+)
 
 router = APIRouter(prefix="/api/books", tags=["books"])
+
+BookId = Annotated[
+    str,
+    Path(
+        description="The book's slug: its title in lowercase, with dashes.",
+        openapi_examples={"moby": {"summary": "Moby-Dick", "value": "moby-dick"}},
+    ),
+]
 
 
 @router.get("")
@@ -61,18 +78,91 @@ def list_books(
     "/{book_id}",
     responses={404: {"model": ErrorMessage, "description": "No book has this id"}},
 )
-def get_book(
-    book_id: Annotated[
-        str,
-        Path(
-            description="The book's slug: its title in lowercase, with dashes.",
-            openapi_examples={"moby": {"summary": "Moby-Dick", "value": "moby-dick"}},
-        ),
-    ],
-    session: SessionDep,
-) -> BookRead:
+def get_book(book_id: BookId, session: SessionDep) -> BookRead:
     """One book, by its id."""
     book = session.get(Book, book_id)
     if book is None:
         raise HTTPException(status_code=404, detail="Book not found")
     return to_book_read(book)
+
+
+def find_book(session: SessionDep, book_id: str) -> Book:
+    book = session.get(Book, book_id)
+    if book is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return book
+
+
+@router.get(
+    "/{book_id}/chapters",
+    responses={404: {"model": ErrorMessage, "description": "No book has this id"}},
+)
+def book_contents(book_id: BookId, session: SessionDep) -> BookContents:
+    """A book's contents: its chapters in order, without their text.
+
+    An empty list means it can't be read yet (no EPUB's text has been published for it)."""
+    book = find_book(session, book_id)
+    chapters = session.scalars(
+        select(Chapter)
+        .options(
+            load_only(
+                Chapter.position,
+                Chapter.label,
+                Chapter.title,
+                Chapter.part,
+                Chapter.word_count,
+            )
+        )
+        .where(Chapter.book_id == book.id)
+        .order_by(Chapter.position)
+    )
+    return BookContents(
+        book=to_book_read(book),
+        chapters=[
+            ChapterInfo(
+                position=chapter.position,
+                label=chapter.label,
+                title=chapter.title,
+                part=chapter.part,
+                words=chapter.word_count,
+            )
+            for chapter in chapters
+        ],
+        total_words=book.word_count,
+    )
+
+
+@router.get(
+    "/{book_id}/chapters/{position}",
+    responses={404: {"model": ErrorMessage, "description": "No such book or chapter"}},
+)
+def read_chapter(
+    book_id: BookId,
+    position: Annotated[
+        int,
+        Path(
+            ge=1,
+            description="Which chapter: 1 is the first.",
+            openapi_examples={"first": {"summary": "The first chapter", "value": 1}},
+        ),
+    ],
+    session: SessionDep,
+) -> ChapterText:
+    """One chapter's text, as safe HTML (plain tags like `<p>` and `<em>`, no attributes).
+
+    `wordsBefore` and `totalWords` say how far into the book it is: "8% of the book"."""
+    book = find_book(session, book_id)
+    chapter = session.get(Chapter, (book.id, position))
+    if chapter is None:
+        raise HTTPException(status_code=404, detail="Chapter not found")
+    return ChapterText(
+        position=chapter.position,
+        label=chapter.label,
+        title=chapter.title,
+        part=chapter.part,
+        words=chapter.word_count,
+        html=chapter.html,
+        words_before=chapter.words_before,
+        total_words=book.word_count,
+        chapter_count=book.chapter_count,
+    )

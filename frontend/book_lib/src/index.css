@@ -39,3 +39,139 @@
     min-height: 100vh;
   }
 }
+
+/* ---- The reading room (Figma 2:203) ----
+   Its three themes, from the swatches under "Make yourself comfortable". Every part of the
+   reader takes its colours from these variables, so changing the class changes them all. */
+.reader-paper {
+  --reader-page: #fffdf8; /* the framed page the chapter sits on */
+  --reader-bg: #f9f7f1;
+  --reader-text: #35453c;
+  --reader-ink: #183e34;
+  --reader-muted: #5f6a61; /* a little darker than the site’s muted, for 4.5:1 on the panels */
+  --reader-rule: #daddd1;
+  --reader-panel: #f1f0e8;
+  --reader-box: #f0eee7;
+  --reader-current: #e8ecdd;
+  --reader-button: #183e34;
+  --reader-button-text: #f9f7f1;
+  --reader-swatch-border: #183e34;
+  color-scheme: light;
+}
+
+.reader-sepia {
+  --reader-page: #f2e8d5; /* the framed page the chapter sits on */
+  --reader-bg: #eaddc5;
+  --reader-text: #3d3226;
+  --reader-ink: #2f261b;
+  --reader-muted: #67563f;
+  --reader-rule: #d2c1a2;
+  --reader-panel: #e3d4b8;
+  --reader-box: #e3d4b8;
+  --reader-current: #dac8a6;
+  --reader-button: #2f261b;
+  --reader-button-text: #f6eedc;
+  --reader-swatch-border: #2f261b;
+  color-scheme: light;
+}
+
+.reader-night {
+  --reader-page: #2c473e; /* the framed page the chapter sits on */
+  --reader-bg: #263f37;
+  --reader-text: #e1e6da;
+  --reader-ink: #f3f1e7;
+  --reader-muted: #aebcaf;
+  --reader-rule: #3e5a50;
+  --reader-panel: #20362f;
+  --reader-box: #2f4a41;
+  --reader-current: #375549;
+  --reader-button: #d8eaad;
+  --reader-button-text: #183e34;
+  --reader-swatch-border: #d8eaad;
+  color-scheme: dark;
+}
+
+/* A chapter's text. The API only sends plain tags with no attributes (backend epub_text.py),
+   so they're styled by name. Sizes are in em: they grow and shrink with the text size. */
+@layer components {
+  .reader-text {
+    font-family: var(--font-serif);
+    line-height: 1.833; /* 33px on 18px, as in Figma */
+    color: var(--reader-text);
+    overflow-wrap: break-word;
+  }
+
+  .reader-text > * + *,
+  .reader-text blockquote > * + * {
+    margin-top: 1.333em; /* 24px between paragraphs at 18px */
+  }
+
+  .reader-text h2,
+  .reader-text h3 {
+    color: var(--reader-ink);
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  .reader-text h2 {
+    font-size: 1.25em;
+    margin-top: 2em;
+  }
+
+  .reader-text h3 {
+    font-size: 1.05em;
+    font-style: italic;
+    margin-top: 1.75em;
+  }
+
+  .reader-text blockquote {
+    margin-left: 1.5em;
+    padding-left: 1em;
+    border-left: 2px solid var(--reader-rule);
+  }
+
+  .reader-text hr {
+    width: 4em;
+    margin: 2.5em auto;
+    border: 0;
+    border-top: 1px solid var(--reader-rule);
+  }
+
+  .reader-text ul,
+  .reader-text ol {
+    padding-left: 1.5em;
+  }
+
+  .reader-text ul {
+    list-style: disc;
+  }
+
+  .reader-text ol {
+    list-style: decimal;
+  }
+
+  .reader-text li + li {
+    margin-top: 0.4em;
+  }
+
+  .reader-text table {
+    border-collapse: collapse;
+    font-size: 0.9em;
+  }
+
+  .reader-text td,
+  .reader-text th {
+    border: 1px solid var(--reader-rule);
+    padding: 0.25em 0.6em;
+  }
+
+  .reader-text pre {
+    white-space: pre-wrap;
+    font-family: inherit;
+  }
+
+  .reader-text sup,
+  .reader-text sub {
+    font-size: 0.7em;
+  }
+}

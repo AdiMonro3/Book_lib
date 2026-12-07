@@ -201,6 +201,165 @@ The user asked for a real process instead of only the admin command. They chose 
 | Approved while the site is open | `AuthProvider.refreshUser()`; `/publisher` calls it on every visit, so an approved reader gets the upload page and the Publisher link without logging in again | The site only asked who's logged in when it opened |
 | Tests | `test_applications.py` (25) and 1 more in `test_admin.py`: 138 tests in all | |
 
+## Phase 7: Books from EPUBs, and the reading room (lessons E1–E11, R1–R6)
+Goal: books get onto Shelf by **uploading an EPUB**, which brings their details and their whole text, and then anyone can **read** them in the Figma frame "Folio — Reading room".
+
+**Status:** ✅ built 2026-12-07. The user chose:
+- publishers can upload too, and an admin approves before anything goes live;
+- uploads can add new books or the text of existing ones;
+- at first, to be taught it as lessons. After Lesson E1 they asked for the phase to be **built for them** instead, using the EPUB in their Downloads (A. A. Milne's *When We Were Very Young*). The lesson tables below are kept as a map of what was built, and where.
+
+**What was built, and how it differs from the plan:**
+- Everything in E1–E11 and R1–R6, bookmarks included.
+- The import command is `uv run python -m backend.admin publish-epub FILE ADMIN_EMAIL [--book ID] [--year Y --genre G]`, beside the other admin commands. `python -m backend.epub FILE` only looks inside an EPUB.
+- Chapters are cut where the table of contents points **and** where each page starts. Standard Ebooks' Gatsby and Portrait list no chapters in their contents, and Milne has all 44 poems in one page.
+- The contents and chapter endpoints are **not cached**. A 5-minute cache made a just-published book look unreadable, and could mix an old chapter with a new text.
+- The reading room differs from Figma at the user's request, so a whole page is always in view:
+  - the bottom bar is one slim line (47px instead of 102px);
+  - the chapter sits on a framed page (a bordered sheet, a little lighter than the room) that fits between the two bars;
+  - only that page scrolls, never the screen. It's focused when a chapter opens, so Space, Page Down and ↑ ↓ scroll it; when nothing has focus, those keys still move it. Places, progress and "scroll to ?p=" all follow the page's own scrolling.
+- Places are paragraphs, counted the same way by the API (`reading.py`) and the reader (`lib/reading.js`): each top-level block, with a quote's paragraphs one by one.
+- Tests: 218 pass (54 for this phase, plus `test_real_epubs.py` over every EPUB in `data/epubs/`). Browser checks passed: upload → reject → correct → publish; reading by buttons and keys; settings after a reload; places logged in and out; bookmarks; Continue reading; phones; Moby-Dick's 138 chapters.
+
+**The 12 books' chapters, as the importer reads Standard Ebooks:**
+
+| Book | Chapters |
+|---|---|
+| Alice | 12 |
+| Pride and Prejudice | 61 |
+| Frankenstein | 31 (introduction, preface, 4 letters, 24 chapters, "Walton, in Continuation") |
+| Jane Eyre | 39 (preface + 38) |
+| Little Women | 47, in Part I and Part II |
+| Moby-Dick | 138 (Etymology, Extracts, 135, Epilogue) |
+| Sherlock Holmes | 14 ("A Scandal in Bohemia" lists its 3 sections in the contents, so they're 3) |
+| The Secret Garden | 27 |
+| Anne of Green Gables | 38 |
+| The Great Gatsby | 9 |
+| A Portrait of the Artist | 5 |
+| *When We Were Very Young* (new) | 45 (the preface and 44 poems) |
+
+A Room of One's Own still has no source.
+
+### The pipeline
+```
+upload .epub ──► check it ──► read its details ──► read its chapters ──► make the text safe
+ (publisher         (zip, limits,     (title, author,       (reading order,       (only simple tags,
+  or admin)          DRM, XML)         language, cover…)     titles, skip front    no scripts or links)
+                                                             and back matter)
+      ──► draft ──► review and correct ──► publisher: submit ──► admin: approve or reject (with a reason)
+                    (year, genre, which       admin: publish ────────────┘
+                     chapters, which book)                │
+                                                          ▼
+                                     a new book in the library, or the text added to an existing one
+```
+- It all happens while the upload request waits: reading an EPUB takes well under a second, so there are no background jobs.
+- The original file is kept in `uploads/epubs/`, so it can be read again if the importer improves.
+
+### The design (Figma `2:203`, 1440 × 1180)
+- **Reader bar** (86px, its own, with no site navbar or footer): the logo, "← Back to library", the book title in small capitals in the middle, and **Save bookmark** (sage button) on the right.
+- **Left column** (260px):
+  - CONTENTS: the book title (serif), the author, a rule;
+  - the numbered chapters ("01 Down the Rabbit-Hole"), with the current one on a sage background;
+  - a rule, then MAKE YOURSELF COMFORTABLE: **Text size** (A− / A+) and **Theme** (Paper, Sepia, Night swatches).
+- **The chapter** (710px column): "CHAPTER ONE", the chapter title (serif, about 44px), "12 min read", then the paragraphs in Lora (about 19px on a 33px line).
+- **Bottom bar** (102px):
+  - a 3px progress line across the whole width;
+  - "← Previous chapter";
+  - "Chapter 1 of 12 / 8% of the book";
+  - **Next chapter →** (forest button).
+
+Step R3 takes the exact sizes from Figma with `get_design_context`.
+
+### Decisions
+| Topic | Choice | Why |
+|---|---|---|
+| Who uploads | Publishers and admins. A publisher's upload waits for an admin's approval; an admin can publish their own straight away | The user's choice. Nothing goes live unchecked |
+| What an upload can be | The text of an existing book, or a new book. A publisher may only add text to **their own** books (or new books, which become theirs). An admin may do either for any book | The user's choice. The catalog can grow, and nobody can replace someone else's book |
+| What's read from the EPUB, and what a person checks | Read: title, author, language, description, subjects, cover image, chapters. **Checked by hand:** the first-published year (`dc:date` is the ebook's date: Standard Ebooks' Gatsby says 2021) and the genre (one of the 6; the subjects suggest one) | EPUBs describe the ebook, not the original book |
+| Safety | ≤ 25 MB uploaded, ≤ 2,000 files, ≤ 200 MB unpacked; `defusedxml` for every XML file; DRM refused; the text rebuilt from an allowlist of tags (no scripts, styles, links or images in v1) | An EPUB is a zip of web pages made by someone else |
+| Where the texts come from for the 12 books | [Standard Ebooks](https://standardebooks.org) EPUBs (proofread; chapters already split; their work is CC0), downloaded in a browser and uploaded through the same pipeline (or the E8 command). *A Room of One's Own* isn't on Standard Ebooks or the US Project Gutenberg: until a clean copy is found it says "Not available to read yet" | One way in for every book |
+| Who can read | Everyone, without logging in. Logging in adds a saved place on every device, and bookmarks | The books are public domain |
+| Reading | One chapter per page, scrolling, as in the design. Your place is a paragraph (not pixels). Text size and theme kept in this browser | Works after changing text size, or on a phone |
+| Addresses | Upload `/uploads/new`, review `/uploads/:id`, read `/books/:bookId/read/:chapter` (`/books/:bookId/read` opens where you stopped) | Like the other book pages |
+
+### Tables
+- **`epub_upload`**:
+  - who uploaded it, and the stored file's path and original name;
+  - `status`: `draft` → `submitted` → `published` or `rejected`;
+  - `book_id`: the existing book it's for, or null for a new one;
+  - `details` (JSONB: title, author, year, genre, description, language, identifier, subjects);
+  - `chapters` (JSONB: label, title, html, word count, include);
+  - `warnings`, `reason`, and the submitted and decided dates, with which admin decided.
+- **`chapter`**: `book_id` (cascade), `position` (unique per book), `label` ("Chapter I"), `title`, `html` (the safe subset), `word_count`.
+- **`book` gets** `description` and `language`. `BookRead` gets `chapterCount` (0 means not readable yet).
+- **Later steps add** `reading_progress` (reader, book, chapter, paragraph, updated_at) and `bookmark`.
+
+### API
+| Method + path | Who | What |
+|---|---|---|
+| `POST /api/uploads` | publishers, admins | Upload an EPUB (form field `file`, optional `bookId`): 201 with the draft, or 413/422 saying what's wrong with the file |
+| `GET /api/uploads`, `GET /api/uploads/{id}` | its uploader (and admins) | Your uploads and their status; one upload with its details, chapters (no text) and warnings |
+| `GET /api/uploads/{id}/chapters/{n}` | uploader, admins | One chapter's text, to preview it |
+| `PATCH /api/uploads/{id}` | uploader | Correct the details, choose the book, leave chapters out, rename them (draft or rejected only) |
+| `POST /api/uploads/{id}/submit` | publishers | Send it for review |
+| `DELETE /api/uploads/{id}` | uploader | Discard a draft or a rejected upload, and its file |
+| `GET /api/admin/uploads` | admins | Waiting for review first, then recently decided |
+| `POST /api/admin/uploads/{id}/publish` | admins | Publish: create the book (with its cover) or replace an existing book's text, in one transaction |
+| `POST /api/admin/uploads/{id}/reject` | admins | Reject with a reason the publisher sees; they can correct it and submit again |
+| `GET /api/books/{id}/chapters`, `GET /api/books/{id}/chapters/{n}` | everyone | The contents, and one chapter with `wordsBefore` and `totalWords` (for "8% of the book") |
+| `GET/PUT/DELETE /api/me/reading…`, `…/api/me/bookmarks` | logged in | Your place in each book, "Continue reading", and bookmarks |
+
+### Lessons
+Each lesson starts with a problem statement, ends with working code and passing tests, and is tried in a scratch copy before it's given to the user.
+
+**Part 1: reading an EPUB** (backend, no database yet; `src/backend/epub.py`, tested with tiny EPUBs made in `tests/epub_maker.py`)
+
+| # | Lesson | Built | New ideas |
+|---|---|---|---|
+| E1 | What's inside an EPUB, opened safely | `uv add defusedxml`; `open_epub` (zip, file and size limits, mimetype, DRM), `read_xml`, `find_package` (container.xml), a `python -m backend.epub` command to look inside a file; 11 tests | Zip files and zip bombs, XML and namespaces, untrusted input, custom exceptions, `with`, `monkeypatch` |
+| E2 | The book's details | The package file's metadata (title, authors, language, description, subjects, identifier, date, cover image) into a dataclass; the manifest; paths relative to the package | Dataclasses, `PurePosixPath`, EPUB 2 vs 3 |
+| E3 | The chapters, in reading order | The spine; titles from the EPUB 3 nav or EPUB 2 NCX; keeping the main text (`epub:type` bodymatter), skipping title pages and licences; books in parts | Trees and recursion, fallbacks |
+| E4 | Making the text safe to show | XHTML → an allowlist of tags, verse lines and section breaks kept, word counts, warnings (images and notes left out) | Allowlists vs blocklists, why the browser must never see an uploaded `<script>` |
+
+**Part 2: the upload pipeline** (backend)
+
+| # | Lesson | Built |
+|---|---|---|
+| E5 | Uploading | `epub_upload` + migration, `POST/GET/DELETE /api/uploads`, the file kept in `uploads/epubs/`, `CurrentUploader` (publishers and admins) |
+| E6 | Reviewing | `PATCH`, matching existing books, the publisher rules, submit, the admin queue, reject |
+| E7 | Publishing | `chapter` table, the new `book` columns, ids for new books, a drawn cover for new books, the EPUB's cover through `covers.py`, replacing a book's text, `chapterCount` |
+| E8 | The import command | `uv run python -m backend.epub publish FILE --admin EMAIL`, the same pipeline from the terminal; import the Standard Ebooks texts |
+
+**Part 3: the upload pages** (frontend)
+
+| # | Lesson | Built |
+|---|---|---|
+| E9 | Upload page | `/uploads/new`: choose or drop a file, checks, "Reading the EPUB…", errors, then the review page |
+| E10 | Review page | `/uploads/:id`: the details form, cover preview, chapter list with tick boxes and previews, warnings; Save, Submit (publisher) or Publish (admin), Discard |
+| E11 | Queues | `/admin` gets "Books to review" beside the applications; the publisher page gets "Your uploads" with statuses and reasons |
+
+**Part 4: the reading room**
+
+| # | Lesson | Built |
+|---|---|---|
+| R1 | Chapters API | The two `/chapters` endpoints, cached |
+| R2 | The reader | The Figma layout: contents, chapter, bottom bar, previous/next, keyboard, the phone drawer; links from the book page, library and home |
+| R3 | Make yourself comfortable | Text size and Paper/Sepia/Night, kept in localStorage, contrast checked |
+| R4 | Your place | `reading_progress`, `useReadingPlace` (IntersectionObserver, `keepalive`), scrolling back on return, localStorage when logged out |
+| R5 | Continue reading | On the book page, the bookshelf and the home page; the footer's "Reading history" |
+| R6 | Bookmarks (optional) | `bookmark` table and API, Save bookmark, lists in the reader and on the book page |
+
+### Checks at the end
+- `pytest`, `ruff`, `oxlint` and `vite build` all pass.
+- The 12 books' chapter counts are checked (Alice 12, Pride and Prejudice 61, Frankenstein 4 letters + 24, Jane Eyre 38, Little Women 47, Moby-Dick 135 + Epilogue, Sherlock Holmes 12, The Secret Garden 27, Anne 38, Gatsby 9, Portrait 5, A Room of One's Own 6).
+- No stored chapter contains a script, an attribute or licence text.
+- Browser tests cover:
+  - a publisher uploads, corrects and submits; an admin rejects and then approves; the book appears;
+  - reading with the buttons and the keyboard;
+  - settings kept after a reload;
+  - coming back to the same paragraph, logged in and out;
+  - phone layouts.
+
 ## Later phases (after Accounts, each its own lesson series)
 1. **Accounts:** now Phase 2, above.
 2. **Publisher covers:** now Phase 6, above.

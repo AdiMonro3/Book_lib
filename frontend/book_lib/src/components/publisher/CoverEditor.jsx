@@ -116,7 +116,8 @@ const CoverEditor = ({ book, onChange }) => {
       <div className="min-w-0 flex-1">
         <h2 className="font-serif text-[26px] leading-tight">{book.title}</h2>
         <p className="mt-1 text-sm text-muted">
-          by {book.author} · {book.year}
+          by {book.author} · {book.year} ·{' '}
+          {book.chapterCount > 0 ? `${book.chapterCount} ${book.chapterCount === 1 ? 'chapter' : 'chapters'} to read` : 'no text yet'}
         </p>
 
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -160,6 +161,13 @@ const CoverEditor = ({ book, onChange }) => {
               )}
             </>
           )}
+          <Link
+            to={`/uploads/new?book=${encodeURIComponent(book.id)}`}
+            aria-label={`${book.chapterCount > 0 ? 'Replace the text' : 'Upload the text'} of ${book.title}`}
+            className="text-xs text-muted hover:text-forest"
+          >
+            {book.chapterCount > 0 ? 'Replace its text (EPUB)' : 'Upload its text (EPUB)'}
+          </Link>
           <Link to={`/books/${book.id}`} className="text-xs text-muted hover:text-forest">
             View book page ↗
           </Link>

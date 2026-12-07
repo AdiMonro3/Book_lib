@@ -8,3 +8,6 @@ __pycache__/
 
 # Covers that publishers uploaded: they live on the server, not in git
 uploads/
+
+# EPUBs downloaded to try the reader on: they don't belong in git
+data/epubs/

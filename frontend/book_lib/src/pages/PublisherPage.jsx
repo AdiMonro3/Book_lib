@@ -6,10 +6,11 @@ import CoverEditor from '../components/publisher/CoverEditor'
 import Button from '../components/ui/Button'
 import Container from '../components/ui/Container'
 import Notice from '../components/ui/Notice'
+import YourUploads from '../components/uploads/YourUploads'
 import useApi from '../hooks/useApi'
 import { bookCount } from '../lib/shelves'
 
-// A publisher's books, each with its cover and the buttons to change it.
+// A publisher's books, each with its cover and text, and their EPUB uploads.
 const PublisherBooks = () => {
   const { refreshUser } = useAuth()
   const { data: books, error } = useApi('/api/publisher/books')
@@ -31,22 +32,30 @@ const PublisherBooks = () => {
           <div>
             <p className="text-[10px] font-bold text-muted">PUBLISHER</p>
             <h1 className="mt-2.5 font-serif text-[40px] leading-tight sm:text-[51px]">Your books</h1>
-            <p className="mt-2 text-[15px] text-muted">
-              Upload a cover for each book you publish. It replaces the drawn cover everywhere on Shelf.
+            <p className="mt-2 max-w-2xl text-[15px] text-muted">
+              Upload an EPUB to add a book’s text, or a new book, for an admin to review. Upload a cover to replace the
+              drawn one everywhere on Shelf.
             </p>
           </div>
-          {books && <p className="shrink-0 text-xs text-muted">{bookCount(books.length)}</p>}
+          <div className="flex shrink-0 items-center gap-5">
+            {books && <p className="text-xs text-muted">{bookCount(books.length)}</p>}
+            <Button to="/uploads/new" size="small">
+              Upload an EPUB
+            </Button>
+          </div>
         </Container>
       </section>
 
-      <Container className="mt-9 pb-16">
+      <Container className="mt-9 flex flex-col gap-14 pb-16">
+        <YourUploads />
+        <section aria-label="Your books">
         {!books ? (
           <LibraryStatus error={error} loadingText="Opening your books…" />
         ) : books.length === 0 ? (
           <div className="flex flex-col items-center rounded-control bg-mist px-6 py-16 text-center">
             <p className="font-serif text-2xl">No books yet.</p>
             <p className="mt-2 max-w-md text-sm text-muted">
-              When a book is given to your account, it appears here, ready for its cover.
+              Upload an EPUB of a book you publish: once an admin publishes it, it appears here, ready for its cover.
             </p>
           </div>
         ) : (
@@ -60,6 +69,7 @@ const PublisherBooks = () => {
             ))}
           </ul>
         )}
+        </section>
       </Container>
     </>
   )

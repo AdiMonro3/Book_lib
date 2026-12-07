@@ -6,14 +6,14 @@ Every test talks to the shelf_test database, never to your real shelf database.
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, make_url, text, update
+from sqlalchemy import create_engine, delete, make_url, text, update
 from sqlalchemy.orm import Session
 
 from backend.config import BACKEND_DIR, settings
 from backend.db import get_session
 from backend.main import app
-from backend.models import Book
-from backend.seed import seed
+from backend.models import Book, EpubUpload
+from backend.seed import load_json, seed
 
 # Your normal DB_URL with only the database name changed: .../shelf → .../shelf_test
 TEST_DB_URL = make_url(settings.db_url).set(database="shelf_test")
@@ -61,14 +61,34 @@ def db_session():
         yield session
 
 
+# The 12 books in books.json. Tests that publish an EPUB as a new book add others.
+SEEDED_BOOKS = [book["id"] for book in load_json("books.json")]
+
+
 @pytest.fixture
 def books_back_as_they_were(db_session):
-    """After the test, every book has a drawn cover and no publisher again.
+    """After the test, the library is as books.json has it again: 12 books, with drawn
+    covers, no publisher and no text to read, and nobody's uploads.
 
     The books are shared by every test, and test_books.py expects them as books.json has them.
     """
     yield
     # A test that hit a database error leaves the session needing a rollback first.
     db_session.rollback()
-    db_session.execute(update(Book).values(cover_url=None, publisher_id=None))
+    db_session.execute(delete(EpubUpload))
+    # New books go, and with them (ON DELETE CASCADE) their chapters, places and bookmarks.
+    db_session.execute(delete(Book).where(Book.id.not_in(SEEDED_BOOKS)))
+    db_session.execute(text("DELETE FROM chapter"))
+    db_session.execute(text("DELETE FROM reading_progress"))
+    db_session.execute(text("DELETE FROM bookmark"))
+    db_session.execute(
+        update(Book).values(
+            cover_url=None,
+            publisher_id=None,
+            description=None,
+            language=None,
+            chapter_count=0,
+            word_count=0,
+        )
+    )
     db_session.commit()

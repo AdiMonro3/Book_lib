@@ -109,7 +109,8 @@ def test_missing_book_is_404():
 
 
 def test_every_book_matches_books_json():
-    """The database gives back exactly what books.json holds, plus coverUrl and the default titleSize."""
+    """The database gives back exactly what books.json holds, plus coverUrl, the default
+    titleSize, and no text to read yet (description and chapterCount)."""
     api_books = {book["id"]: book for book in client.get("/api/books").json()["books"]}
     for book in load_json("books.json"):
         expected_cover = {
@@ -120,4 +121,6 @@ def test_every_book_matches_books_json():
             **book,
             "coverUrl": None,
             "cover": expected_cover,
+            "description": None,
+            "chapterCount": 0,
         }

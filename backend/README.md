@@ -1,6 +1,6 @@
 # Shelf API
 
-The backend for **Shelf**, a website for browsing classic books. It's a FastAPI app that serves the book catalog from PostgreSQL. It can search, filter by genre and year, and sort, and it gives the per-genre counts that the library sidebar shows. It also handles accounts (sign-up, login with a secure cookie, and logout) and each reader's bookshelf of saved books, which they can sort into shelves they name themselves. Readers can apply to become publishers; once an admin approves them, they can upload a real cover for each book they publish.
+The backend for **Shelf**, a website for browsing classic books. It's a FastAPI app that serves the book catalog from PostgreSQL. It can search, filter by genre and year, and sort, and it gives the per-genre counts that the library sidebar shows. It also handles accounts (sign-up, login with a secure cookie, and logout) and each reader's bookshelf of saved books, which they can sort into shelves they name themselves. Readers can apply to become publishers; once an admin approves them, they can upload a real cover for each book they publish. Publishers and admins add books by uploading **EPUB** files, which bring each book's whole text: an admin checks and publishes them, and then anyone can read them in the reading room, where logged-in readers keep their place and bookmarks.
 
 ## What you need
 
@@ -65,7 +65,9 @@ To run it together with the website, see the [README one folder up](../README.md
 | GET | `/api/health` | `{"status": "ok", "database": "ok"}`, or 503 if PostgreSQL can't be reached |
 | GET | `/api/genres` | The 6 genres, in sidebar order |
 | GET | `/api/books` | The matching books, plus `total` and `genreCounts` |
-| GET | `/api/books/{book_id}` | One book, or 404 |
+| GET | `/api/books/{book_id}` | One book, or 404. Every book also has `description` and `chapterCount` (0 until its text is published) |
+| GET | `/api/books/{book_id}/chapters` | The book and its contents: each chapter's `position`, `label`, `title`, `part` and `words`, and `totalWords`. Empty if it can't be read yet |
+| GET | `/api/books/{book_id}/chapters/{position}` | One chapter's text as safe `html`, with `wordsBefore`, `totalWords` and `chapterCount` (for "8% of the book"), or 404 |
 | POST | `/api/auth/register` | Creates an account and logs you in: 201 with `id`, `name`, `email`, `role` (`"reader"`) and `isAdmin`, 409 if the email is taken, 422 if a field is invalid |
 | POST | `/api/auth/login` | Logs you in: 200 with the account, or 401 `Wrong email or password.` |
 | POST | `/api/auth/logout` | Logs you out: 204 |
@@ -90,6 +92,23 @@ To run it together with the website, see the [README one folder up](../README.md
 | GET | `/api/admin/applications` | Admins only: every application, the waiting ones first, with who applied and who publishes each book now |
 | POST | `/api/admin/applications/{application_id}/approve` | Admins only: the applicant becomes a publisher of the books still free. 409 if it was already decided |
 | POST | `/api/admin/applications/{application_id}/reject` | Admins only: rejects it with `{"reason": "..."}`, which the applicant sees |
+| POST | `/api/uploads` | Publishers and admins: uploads an EPUB (form field `file`, and `bookId` for the text of an existing book). It's read at once: 201 with the draft, 413 over 25 MB, 422 saying what's wrong with the file |
+| GET | `/api/uploads` | Your uploads, the newest first, with their `status` |
+| GET | `/api/uploads/{upload_id}` | One of your uploads (admins: anyone's): its `details`, `chapters` (without their text), `warnings`, `coverUrl`, and the `problems` to fix before it can go on |
+| GET | `/api/uploads/{upload_id}/chapters/{position}` | One chapter found in it, with its text, to preview |
+| PATCH | `/api/uploads/{upload_id}` | Corrects it: `{"details": {...}, "bookId": ..., "chapters": [{"include", "title"}, ...]}`. Only what's sent changes. 409 once it's waiting for review (except for admins) or published |
+| POST | `/api/uploads/{upload_id}/submit` | Sends your upload for review: 422 listing what's missing, like the year |
+| DELETE | `/api/uploads/{upload_id}` | Discards your draft or rejected upload, with its file: 204 |
+| GET | `/api/admin/uploads` | Admins only: uploads waiting for review (oldest first), then the recently decided ones |
+| POST | `/api/admin/uploads/{upload_id}/publish` | Admins only: publishes it, as a new book or as the new text of an existing one. Also an admin's own draft |
+| POST | `/api/admin/uploads/{upload_id}/reject` | Admins only: rejects it with `{"reason": "..."}`, which the uploader sees |
+| GET | `/api/me/reading` | The books you've started, the most recent first, with your chapter and `percent` |
+| GET | `/api/me/reading/{book_id}` | Where you stopped in a book (`chapter`, `paragraph`), or `null` |
+| PUT | `/api/me/reading/{book_id}` | Saves your place from `{"chapter": 3, "paragraph": 12}` |
+| DELETE | `/api/me/reading/{book_id}` | Forgets your place in a book: 204 |
+| GET | `/api/me/bookmarks` | Your bookmarks, the newest first, or one book's in reading order with `?book=moby-dick` |
+| POST | `/api/me/bookmarks` | Bookmarks a paragraph from `{"bookId", "chapter", "paragraph"}`: 201, or 200 with the same bookmark if it's already there |
+| DELETE | `/api/me/bookmarks/{bookmark_id}` | Removes one of your bookmarks: 204 |
 
 `/api/books` takes these query parameters, all optional:
 
@@ -139,12 +158,35 @@ The same commands can also do things by hand, without an application:
 | `take-book moby-dick` | The book no longer has a publisher. Its cover stays |
 | `make-reader ada@example.com` | Makes the account a reader again, and takes its books back |
 | `list` | The admins, then every publisher with their books |
+| `publish-epub FILE you@example.com --book moby-dick` | Uploads an EPUB as this admin and publishes it straight away, as the text of an existing book |
+| `publish-epub FILE you@example.com --year 1924 --genre childrens-fiction` | The same for a new book. Without `--year` and `--genre` it stops, and leaves a draft to finish on the website |
 
 Each one runs as `uv run python -m backend.admin <command>` from `backend/`.
 
 ### Covers
 
 Publishers upload covers on the Publisher page, which calls `PUT /api/publisher/books/{book_id}/cover`. The API checks the image (JPEG, PNG or WebP, by what's really in the file), turns phone photos upright, crops the middle to the cover's shape, and saves it as a 390 × 490 WebP in `uploads/covers/`. Git ignores that folder, so the covers live only on this computer. Set `UPLOADS_DIR` in `.env` to keep them somewhere else. Every upload gets a new file name, so browsers may keep a cover for a year without asking again.
+
+## Books from EPUBs
+
+A book's text comes from an EPUB: a zip of small web pages with a description of the book. On the website, publishers and admins choose **Upload an EPUB** (on `/publisher` or `/admin`):
+
+1. **Read.** The API opens it straight away (`epub.py`, `epub_text.py`). It refuses anything that isn't a readable EPUB: not a zip, a zip bomb (over 2,000 files or 200 MB unpacked), XML tricks (`defusedxml`), or copy protection (DRM). It reads the title, author, language, description, subjects and cover, and splits the text into chapters where the table of contents points, and where each page starts. Title pages, licences and notes are left out; extras like a dedication are listed but unticked. Then every chapter is rebuilt from a short list of plain tags (`<p>`, `<em>`, `<blockquote>`...) **with no attributes**, so nothing in an uploaded file can run code or load anything on the site. Pictures are left out (the reading room is text only), and the uploader is told.
+2. **Check.** The review page (`/uploads/{id}`) shows what was read. An EPUB describes the ebook, not the original book, so a person fills in the year it was first published (its own date is when the ebook was made) and the genre. They also choose whether it's a new book or the text of one already on Shelf, tick chapters and correct their titles. A publisher may only add text to the books they publish.
+3. **Review.** A publisher sends it for review. An admin publishes it or rejects it with a reason, which the publisher sees, and they can correct it and send it again. An admin's own uploads can be published straight away.
+4. **Publish.** In one transaction: a new book (its id from its title, a drawn cover in one of the 12 covers' colours, or the EPUB's cover) or an existing book whose chapters are replaced. New books uploaded by a publisher are theirs.
+
+The uploaded file is kept in `uploads/epubs/`, so it can be read again if the importer improves. To see what the importer makes of an EPUB without uploading it:
+
+```sh
+uv run python -m backend.epub data/epubs/moby-dick.epub
+```
+
+```sh
+uv run python -m backend.epub data/epubs/moby-dick.epub --chapter 3
+```
+
+The first lists the details and every chapter; the second prints one chapter's HTML. `data/epubs/` is for EPUBs to try things on: git ignores it. The [Standard Ebooks](https://standardebooks.org) EPUBs of the 11 books it has are there, plus *When We Were Very Young*; *A Room of One's Own* isn't on Standard Ebooks.
 
 ## Endpoints that need a login
 
@@ -160,7 +202,7 @@ def greeting(user: CurrentUser) -> dict:
     return {"message": f"Hello, {user.name}!"}
 ```
 
-For publishers only, use `CurrentPublisher` instead: it also answers 403 to readers. `routers/publisher.py` uses it. For admins only, use `CurrentAdmin`, as `routers/review.py` does.
+For publishers only, use `CurrentPublisher` instead: it also answers 403 to readers. `routers/publisher.py` uses it. For admins only, use `CurrentAdmin`, as `routers/review.py` does. For publishers and admins (who may upload books), use `CurrentUploader`, as `routers/uploads.py` does.
 
 ## Test and lint
 
@@ -170,7 +212,7 @@ uv run ruff check
 uv run ruff format
 ```
 
-The tests use the `shelf_test` database. On every run they empty it, build the tables by running every migration, and load the data, so they never touch your `shelf` data. Covers uploaded by the tests go to a temporary folder, never to `uploads/`.
+The tests use the `shelf_test` database. On every run they empty it, build the tables by running every migration, and load the data, so they never touch your `shelf` data. Covers and EPUBs uploaded by the tests go to a temporary folder, never to `uploads/`. The tests make their own tiny EPUBs (`tests/epub_maker.py`); `test_real_epubs.py` also reads every EPUB in `data/epubs/` and checks each chapter is safe, and is skipped if there are none.
 
 ## Changing the tables
 
@@ -197,16 +239,22 @@ To undo the last migration, run `uv run alembic downgrade -1`. `uv run pytest` f
 alembic.ini        Alembic's settings
 migrations/        env.py, and versions/ with one file per table change
 data/              genres.json and books.json, the data that seed.py loads
+data/epubs/        EPUBs to try the importer on (not in git)
 uploads/covers/    the covers publishers uploaded (not in git)
+uploads/epubs/     the EPUBs uploaded on the website (not in git)
 src/backend/
   main.py          creates the app and plugs in the routers
   routers/         the endpoints, one file per group
   catalog.py       the SQL for searching, filtering, sorting and counting
   covers.py        checks, crops and saves uploaded cover images
+  epub.py          opens an EPUB safely and reads its details; `python -m backend.epub`
+  epub_text.py     the EPUB's pages → chapters of safe HTML
+  uploads.py       EPUB uploads: from the file to a draft, and from a draft to a book
+  reading.py       a stored chapter's paragraphs, for bookmarks
   applications.py  applications to become a publisher, shared by two routers
-  admin.py         the admin commands: admins, publishers and their books
+  admin.py         the admin commands: admins, publishers, their books, publish-epub
   schemas.py       the JSON shapes the API takes in and sends back
-  security.py      password hashing, login tokens, CurrentUser, CurrentPublisher, CurrentAdmin
+  security.py      password hashing, login tokens, CurrentUser, CurrentPublisher, CurrentAdmin, CurrentUploader
   models.py        the database tables
   db.py            the database connection
   config.py        reads the settings from .env

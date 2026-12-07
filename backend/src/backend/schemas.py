@@ -34,6 +34,10 @@ class BookRead(CamelModel):
     year: int
     cover_url: str | None = None
     cover: CoverStyle
+    # A few sentences about the book, from its EPUB. None until its text is published.
+    description: str | None = None
+    # How many chapters can be read: 0 means "Not available to read yet".
+    chapter_count: int = 0
 
 
 class BookList(CamelModel):
@@ -219,3 +223,209 @@ class RejectIn(CamelModel):
     reason: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
     ]
+
+
+# ---- Books from EPUBs ----
+
+UploadStatus = Literal["draft", "submitted", "published", "rejected"]
+
+
+def none_if_empty(value):
+    """A box left empty on the form means "nothing", not an empty title."""
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+def text_up_to(length: int):
+    """Text with spaces at either end removed, at most `length` characters, or None if empty."""
+    return Annotated[
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=length)]
+        | None,
+        BeforeValidator(none_if_empty),
+    ]
+
+
+class UploadDetails(CamelModel):
+    """What the EPUB says about the book, as corrected by hand."""
+
+    title: str | None
+    author: str | None
+    # The year the book was first published: the EPUB's own date is the ebook's.
+    year: int | None
+    # One of the genre slugs, like "romance".
+    genre: str | None
+    description: str | None
+    language: str | None
+    # Use the EPUB's cover image for the book (instead of the drawn one, or its old cover).
+    use_cover: bool
+    # Read from the EPUB, to help check the rest. They can't be changed.
+    identifier: str | None
+    subjects: list[str]
+    ebook_date: str | None
+
+
+class UploadChapter(CamelModel):
+    """One chapter found in the EPUB. Ticked ones (include) become the book's chapters."""
+
+    # 1 for the first one found. Its text is at /api/uploads/{id}/chapters/{position}.
+    position: int
+    label: str | None
+    title: str | None
+    part: str | None
+    words: int
+    include: bool
+
+
+class UploadChapterText(UploadChapter):
+    """One chapter found in the EPUB, with its text, to preview it."""
+
+    html: str
+
+
+class UploadRead(CamelModel):
+    """An upload, as its uploader (or an admin) sees it on the review page."""
+
+    id: int
+    status: UploadStatus
+    original_name: str
+    uploader: AccountBrief
+    # The existing book it's for (or, once published, the book it went into). None: a new book.
+    book: RequestedBook | None
+    details: UploadDetails
+    chapters: list[UploadChapter]
+    warnings: list[str]
+    cover_url: str | None
+    # What must be fixed before it can be submitted or published. Empty when it's ready.
+    problems: list[str]
+    # A book already on Shelf with the same title, which the uploader may add this text to.
+    suggested_book: RequestedBook | None
+    reason: str | None
+    created_at: datetime
+    submitted_at: datetime | None
+    decided_at: datetime | None
+    decided_by: AccountBrief | None
+
+
+class UploadBrief(CamelModel):
+    """An upload in a list: enough to recognise it and see how it's going."""
+
+    id: int
+    status: UploadStatus
+    title: str | None
+    author: str | None
+    original_name: str
+    uploader: AccountBrief
+    book: RequestedBook | None
+    # How many chapters are ticked.
+    chapter_count: int
+    cover_url: str | None
+    reason: str | None
+    created_at: datetime
+    submitted_at: datetime | None
+    decided_at: datetime | None
+
+
+class DetailsPatch(CamelModel):
+    """Corrections to an upload's details. Only the fields sent are changed."""
+
+    title: text_up_to(200) = None
+    author: text_up_to(200) = None
+    year: int | None = Field(default=None, ge=1, le=9999)
+    genre: str | None = None
+    description: text_up_to(3000) = None
+    language: text_up_to(35) = None
+    use_cover: bool | None = None
+
+
+class ChapterPatch(CamelModel):
+    """Tick or untick a chapter, and correct its title."""
+
+    include: bool
+    title: text_up_to(200) = None
+
+
+class UploadPatch(CamelModel):
+    """What the review page saves. Only the parts sent are changed."""
+
+    details: DetailsPatch | None = None
+    # The existing book this is the text of, or null for a new book.
+    book_id: str | None = None
+    # One for every chapter found, in the same order.
+    chapters: list[ChapterPatch] | None = None
+
+
+# ---- Reading ----
+
+
+class ChapterInfo(CamelModel):
+    """One chapter in a book's contents."""
+
+    position: int
+    label: str | None
+    title: str | None
+    part: str | None
+    words: int
+
+
+class BookContents(CamelModel):
+    """A book and its chapters, for the reading room's contents list."""
+
+    book: BookRead
+    chapters: list[ChapterInfo]
+    total_words: int
+
+
+class ChapterText(ChapterInfo):
+    """One chapter to read, with what the reading room needs to say how far in it is."""
+
+    # Safe HTML: only plain tags like <p> and <em>, with no attributes.
+    html: str
+    words_before: int
+    total_words: int
+    chapter_count: int
+
+
+class PlaceIn(CamelModel):
+    """Where you are in a book: a chapter (1 is the first) and a paragraph (0 is the first)."""
+
+    chapter: int = Field(ge=1, le=10_000)
+    paragraph: int = Field(ge=0, le=100_000)
+
+
+class ReadingPlace(CamelModel):
+    """Where you stopped in one book."""
+
+    book_id: str
+    chapter: int
+    paragraph: int
+    updated_at: datetime
+
+
+class ContinueReading(CamelModel):
+    """A book you've started, for "Continue reading"."""
+
+    book: BookRead
+    chapter: int
+    paragraph: int
+    # The chapter's title, or its label if it has none ("Chapter I").
+    chapter_name: str
+    # How much of the book comes before your place, from 0 to 100.
+    percent: int
+    updated_at: datetime
+
+
+class BookmarkIn(PlaceIn):
+    """A paragraph to bookmark."""
+
+    book_id: str
+
+
+class BookmarkRead(CamelModel):
+    id: int
+    book_id: str
+    chapter: int
+    paragraph: int
+    excerpt: str
+    chapter_name: str
+    created_at: datetime

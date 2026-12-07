@@ -14,6 +14,8 @@ def test_docs_list_every_endpoint():
         "/api/genres",
         "/api/books",
         "/api/books/{book_id}",
+        "/api/books/{book_id}/chapters",
+        "/api/books/{book_id}/chapters/{position}",
         "/api/auth/register",
         "/api/auth/login",
         "/api/auth/logout",
@@ -31,6 +33,17 @@ def test_docs_list_every_endpoint():
         "/api/admin/applications",
         "/api/admin/applications/{application_id}/approve",
         "/api/admin/applications/{application_id}/reject",
+        "/api/uploads",
+        "/api/uploads/{upload_id}",
+        "/api/uploads/{upload_id}/chapters/{position}",
+        "/api/uploads/{upload_id}/submit",
+        "/api/admin/uploads",
+        "/api/admin/uploads/{upload_id}/publish",
+        "/api/admin/uploads/{upload_id}/reject",
+        "/api/me/reading",
+        "/api/me/reading/{book_id}",
+        "/api/me/bookmarks",
+        "/api/me/bookmarks/{bookmark_id}",
     ]
 
 

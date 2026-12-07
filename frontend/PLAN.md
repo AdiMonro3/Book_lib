@@ -39,7 +39,7 @@
 |---|---|---|---|
 | Folio — Book library | `2:2` | Landing page `/` | ✅ Yes |
 | Folio — Library | `5:2` | Library page `/library` | ✅ Yes |
-| Folio — Reading room | `2:203` | Reader `/read/:id` | ❌ Later (placeholder route only) |
+| Folio — Reading room | `2:203` | Reader `/books/:bookId/read/:chapter` | ✅ Built (backend/PLAN.md, Phase 7) |
 
 ---
 
@@ -201,7 +201,7 @@ Every route renders inside `<Route element={<Layout/>}>`, which provides the Nav
 |---|---|---|
 | `/` | `LandingPage` | Nav item "Discover" |
 | `/library` | `LibraryPage` | Reads `?q=`, `?genres=` and the other filter params |
-| `/read/:id` | `ComingSoon` | Placeholder until the Reading room is built |
+| `/books/:bookId/read/:chapter` | `ReaderPage` | The Reading room (built in Phase 7; `/books/:bookId/read` opens where you stopped) |
 | `/bookshelf` | `ComingSoon` | Nav item "My bookshelf" |
 | `/login` | `AuthPage mode="login"` | Navbar "Log in". Email + password, Show/Hide, "Forgot password?" (→ ComingSoon) |
 | `/join` | `AuthPage mode="join"` | "Join for free" and "Create your free account →". Name + email + password (8+ characters). No backend yet: submitting shows an honest "not switched on yet" note |
@@ -425,7 +425,7 @@ Filter state lives in the URL, so links from the landing page work and the Back 
 | The hero covers use different colors from the catalog covers | Treated as intentional art direction and kept separately in `FEATURED_COVERS` |
 
 ### Out of scope for now
-- The Reading room page (Figma `2:203`); only a placeholder route is added
+- The Reading room page (Figma `2:203`); only a placeholder route is added. (Built later: backend/PLAN.md, Phase 7.)
 - Auth, the bookshelf, and saved books
 - The FastAPI backend. `books.js` can later be swapped for `fetch('/api/books')`
 
