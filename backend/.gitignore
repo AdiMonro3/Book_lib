@@ -11,3 +11,6 @@ uploads/
 
 # EPUBs downloaded to try the reader on: they don't belong in git
 data/epubs/
+
+# The reading companion's meaning model, downloaded the first time it's needed
+models/

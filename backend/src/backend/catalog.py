@@ -106,4 +106,5 @@ def to_book_read(book: Book) -> BookRead:
         ),
         description=book.description,
         chapter_count=book.chapter_count,
+        ai_ready=book.ai_status == "ready",
     )

@@ -38,6 +38,8 @@ class BookRead(CamelModel):
     description: str | None = None
     # How many chapters can be read: 0 means "Not available to read yet".
     chapter_count: int = 0
+    # True once the reading companion has been prepared for this book.
+    ai_ready: bool = False
 
 
 class BookList(CamelModel):
@@ -429,3 +431,82 @@ class BookmarkRead(CamelModel):
     excerpt: str
     chapter_name: str
     created_at: datetime
+
+
+# ---- The reading companion ----
+
+
+class CompanionPlace(CamelModel):
+    """The spoiler line: the last paragraph the reader has seen to its end. The companion
+    uses nothing after it. paragraph -1 means they haven't finished a paragraph of this
+    chapter yet."""
+
+    chapter: int = Field(ge=1, le=10_000)
+    paragraph: int = Field(ge=-1, le=100_000)
+
+
+class AskIn(CompanionPlace):
+    """A question about the book, from a reader at this place."""
+
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
+
+
+class LoreEntry(CamelModel):
+    """Someone or something on the lore map, as far as the reader knows them."""
+
+    key: str
+    name: str
+    kind: Literal["person", "place", "group", "thing"]
+    # Their other names the reader has come across.
+    aliases: list[str]
+    # How many facts the reader knows about them: bigger on the map.
+    facts: int
+    first_chapter: int
+
+
+class LoreLinkRead(CamelModel):
+    """A line on the map. It reads source label target: "Jane" "is the sister of" "Elizabeth"."""
+
+    source: str
+    target: str
+    label: str
+    kind: Literal["relation", "identity"]
+    chapter: int
+
+
+class LoreMap(CamelModel):
+    entries: list[LoreEntry]
+    links: list[LoreLinkRead]
+
+
+class LoreFactRead(CamelModel):
+    text: str
+    chapter: int
+    paragraph: int
+
+
+class LoreCardLink(CamelModel):
+    """One of an entry's links, seen from its own side: "is the sister of" Elizabeth."""
+
+    key: str
+    name: str
+    label: str
+    kind: Literal["relation", "identity"]
+    # "out": this entry, label, the other. "in": the other, label, this entry.
+    direction: Literal["out", "in"]
+    chapter: int
+
+
+class LoreCard(CamelModel):
+    """Everything the reader knows about one entry by their place."""
+
+    key: str
+    name: str
+    kind: Literal["person", "place", "group", "thing"]
+    aliases: list[str]
+    first_chapter: int
+    first_paragraph: int
+    facts: list[LoreFactRead]
+    links: list[LoreCardLink]

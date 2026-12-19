@@ -1,19 +1,20 @@
 # Shelf
 
-A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, open any book's page, and create an account to save books to your own bookshelf and sort them into shelves you name yourself, like playlists. Readers can apply to become publishers, and once an admin approves them, upload a real cover for each book they publish.
+A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, open any book's page, and create an account to save books to your own bookshelf and sort them into shelves you name yourself, like playlists. Readers can apply to become publishers, and once an admin approves them, upload a real cover for each book they publish. Books with their text can be read in the reading room, where a **reading companion** recaps the story, answers questions and maps the people and places, using only what you've read so far.
 
 It comes in two parts that run side by side:
 
 | Folder | What it is | Built with |
 |---|---|---|
-| [`backend/`](backend/) | The API: books, genres, accounts, bookshelves and covers, stored in PostgreSQL | FastAPI, SQLAlchemy, Alembic, Pillow |
-| [`frontend/book_lib/`](frontend/book_lib/) | The website you open in the browser | React, Vite, Tailwind CSS, React Router |
+| [`backend/`](backend/) | The API: books, genres, accounts, bookshelves, covers, books' text and the reading companion, stored in PostgreSQL | FastAPI, SQLAlchemy, Alembic, Pillow, pgvector, LangChain with Claude |
+| [`frontend/book_lib/`](frontend/book_lib/) | The website you open in the browser | React, Vite, Tailwind CSS, React Router, d3-force |
 
 ## What you need
 
 - [Node.js](https://nodejs.org/) 20.19 or newer (22 is fine)
 - Python 3.13 and [uv](https://docs.astral.sh/uv/)
-- PostgreSQL 15 or newer, running on `localhost:5432`
+- PostgreSQL 15 or newer, running on `localhost:5432`, with pgvector (see [backend/README.md](backend/README.md#set-up))
+- For the reading companion only: an Anthropic API key
 
 ## Set up (once)
 

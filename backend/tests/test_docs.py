@@ -44,6 +44,10 @@ def test_docs_list_every_endpoint():
         "/api/me/reading/{book_id}",
         "/api/me/bookmarks",
         "/api/me/bookmarks/{bookmark_id}",
+        "/api/books/{book_id}/ask",
+        "/api/books/{book_id}/recap",
+        "/api/books/{book_id}/lore",
+        "/api/books/{book_id}/lore/{key}",
     ]
 
 

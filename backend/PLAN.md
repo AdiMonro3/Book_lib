@@ -360,6 +360,186 @@ Each lesson starts with a problem statement, ends with working code and passing 
   - coming back to the same paragraph, logged in and out;
   - phone layouts.
 
+## Phase 8: The reading companion (lessons AI1–AI19)
+Goal: two AI features for books that have their text:
+- **"Where was I?" and ask the book.** Tap for a recap of the story so far, or ask a question ("Who is Mr. Darcy again?"). The answer uses only the text you have already read, with links back to the paragraphs it used.
+- **The lore map.** A drawn map of the book's people, places and groups, joined by labelled lines. Tap one for a card of everything you know about them **so far**. Nothing you haven't reached appears.
+
+**Status:** planned 2026-12-09. Before typing AI1, the user switched the AI code to **LangChain** (see "LangChain, and where it stops"). The user chose:
+- to be taught it lesson by lesson;
+- **Claude Opus 5.5** (`claude-opus-5-5`, changeable with `AI_MODEL` in `.env`);
+- their own API key, added to `.env` by them;
+- a drawn map plus cards.
+
+**Built 2026-12-12.** AI1 and AI2 were built at the user's request. The AI3 lesson was sent, and then the user asked for the whole phase, so AI3–AI19 were built in one go. They were tested in a scratch copy first, then copied in.
+- Tests: 270 pass, with no network calls.
+- Browser: 16 checks in Chrome on desktop and phone, in Paper and Night.
+- Real HTTP: a fake Anthropic API server that streams like the real one, thinking blocks included.
+- No real Claude call has been made yet: that waits for the user's key and their OK.
+
+What changed from the plan while building:
+- **Merging the two searches:** our own `fuse()` (RRF, k = 60) inside a `PassageRetriever`, not LangChain's `EnsembleRetriever`. That now lives in the extra `langchain-classic` package, and ours also puts the results back in book order. All three searches are still LangChain retrievers.
+- **The meaning model:** our own `LocalEmbeddings`, a LangChain `Embeddings` around fastembed, instead of langchain-community's `FastEmbedEmbeddings`. It saves a large package. The model downloads into `backend/models/` (git ignores it).
+- **pgvector:** 1.0.0, built from source for PostgreSQL 15 and installed in Homebrew's PostgreSQL. The companion migration runs `CREATE EXTENSION IF NOT EXISTS vector`.
+- **Quote checks:** they compare words only (no case, punctuation or quote marks), in order, as whole words, and need at least 2 words. `“Don’t go,” said` matches `Don't go, said`.
+- **Lore keys:** an entry's key is made from its first name (`slug`), so a key never gives away a later name. Claude refers to entries by the cast list's keys.
+- **Link labels** read as sentences ("is the cousin of", "works at"), so a card can show either direction.
+- **Loosely coupled model (2026-12-12, at the user's request):** `ai/claude.py` became `ai/llm.py`, the only file that knows the model is Claude.
+  - The rest asks for a model by its job: `chat_model("answer" | "summary" | "lore")` returns a LangChain `BaseChatModel`, and each job's effort is set inside `llm.py`.
+  - Replies are read only through LangChain's shared fields: `.text`, `.usage_metadata`, and `why_it_stopped()` / `was_refused()`, which read `normalized_finish_reason`.
+  - Structured output goes through `structured()`.
+  - `tests/test_llm.py` fails if `langchain_anthropic`, `ChatAnthropic`, `stop_reason` or `output_config` appear anywhere else.
+- **Streams:** they write the tokens down with their own session after the endpoint has returned. Everything the stream needs is copied into plain values first.
+- **The reading room:**
+  - The "Companion" button is always shown (the user asked for nothing to be hidden). Whatever goes wrong appears in the panel in the API's own words: 401, 409 not ready, 429, 503 no key, or the model's error, like "Your credit balance is too low", passed on by `llm.error_message()`.
+  - On phones the button says "Ask", and "Save bookmark" says "Bookmark", so the bar fits 320 px.
+  - The "It's been N days" note shows after 3 days away. It uses the saved place's `updatedAt`, read once before the room saves the new place.
+- **Cost:** the estimate for preparing Alice (26,000 words) is about $1.56 on Opus 5.5. `prepare` asks before spending.
+
+### The one rule: the spoiler line
+- **The spoiler line is a place, `(chapter, paragraph)`: the last paragraph whose end is on the reader's screen.** The reading room sends it with every AI request.
+  - "Whose end": some paragraphs are pages long (Darcy's letter in Pride and Prejudice is one 2,476-word paragraph). One isn't counted until the reader has scrolled to its end.
+- Everything the AI may use carries its own `(chapter, paragraph)`: passages, summaries, lore facts, names and links. It is used only if it's at or before the line (`tuple_(chapter, paragraph) <= tuple_(c, p)`).
+- The current chapter's summary is never used, because it covers the rest of the chapter too. That chapter is given as raw text, up to the line.
+- **Claude knows many classics from training.** So:
+  - prompts say to use only the text given and nothing it already knows;
+  - every lore fact must quote its evidence, and code checks that the quote is really in the cited paragraph.
+- Sending a later place only spoils the reader who sends it.
+
+### How it works
+**Preparing a book: `uv run python -m backend.ai prepare BOOK [--step …]`**
+- An admin runs it on purpose, because it costs money.
+- Every step can be re-run, and skips what's done.
+- It prints progress and cost.
+
+| Step | What it makes | Cost (Opus 5.5, 120,000-word novel) |
+|---|---|---|
+| passages | Each chapter cut into passages of about 200 words, at paragraph boundaries (`reading.paragraph_texts`) | free |
+| embeddings | A 384-number "meaning" vector per passage from a local model (fastembed `BAAI/bge-small-en-v1.5`, about 130 MB once) | free |
+| summaries | One Claude call per chapter. It sees only that chapter and returns a summary and key events (structured output) | about $1 |
+| lore | Claude reads the chapters in order, with the cast so far and numbered paragraphs. It returns new people/places/groups, names, facts, links and reveals, each with a paragraph number and a quote. Quotes that aren't in the text are dropped | about $2–4 |
+
+The book's `ai_status` is `none` / `preparing` / `ready` / `failed`. The reading room offers the companion only when it's `ready`.
+
+**Asking (hybrid retrieval):**
+1. Keyword search with Postgres full text (`tsvector`, `websearch_to_tsquery`), plus meaning search with pgvector (`<=>`). Each gives a top 20, both filtered at the spoiler line.
+   - Keyword search matches **any** of the question's words, and puts passages with **all** of them first, then the best ranked (`ts_rank_cd`).
+   - Requiring every word finds nothing for "What happened at the tea party?". Ranking alone lets common words win, because Postgres doesn't know "Alice" is everywhere in Alice.
+   - Meaning search is an exact scan of one book, so it needs no index.
+2. The two lists are merged by Reciprocal Rank Fusion (k = 60), and the top 8 are put back in book order.
+3. Claude gets:
+   - those passages, numbered [1]–[8] inside clearly marked tags;
+   - the last ~600 words before the line;
+   - lore facts about anyone named in the question.
+4. The answer streams back (SSE). Its [n] markers are checked against the passages it was given, and become "Ch. 3 ¶12" links into the reader.
+
+**Where was I?**
+- Claude gets:
+  - summaries of the 3 chapters before this one, plus a line each for earlier ones;
+  - the current chapter up to the line;
+  - how long it's been since you last read.
+- Recaps are cached per (book, chapter, paragraph).
+
+### Decisions
+| Topic | Choice | Why |
+|---|---|---|
+| Model | `claude-opus-5-5`. Effort `low` for answers and recaps, `medium` for lore extraction | The user's choice. Effort is tuned per job |
+| Refusals | Server-side `fallbacks="default"` (beta `server-side-fallback-2026-07-01`), plus a check for `stop_reason == "refusal"` | If Claude declines, another model tries inside the same call |
+| Framework | **LangChain** 1.x: `ChatAnthropic` (`langchain-anthropic`, which uses the official `anthropic` SDK underneath), prompt templates and chains (`prompt \| llm`) | The user's choice: widely used, and the same code can talk to other models |
+| Fallbacks in LangChain | `ChatAnthropic(betas=[...], model_kwargs={"fallbacks": "default"}, output_config={"effort": ...})` | Checked against a fake server: all three reach the API |
+| Structured output | `llm.with_structured_output(Schema, method="json_schema")`, **never** the default `function_calling` | The default forces a tool call, and Opus 5.5 rejects forced tool use (400). `json_schema` uses Claude's own structured outputs, and keeps `effort` |
+| Vectors | pgvector, built from source for PostgreSQL 15 (Homebrew's only targets 18 and 19). Enabled only in `shelf` and `shelf_test` | The usual tool, and hosted Postgres has it |
+| Who can use it | Logged-in readers, 30 AI requests a day (`AI_DAILY_LIMIT`). The `ai_request` table logs tokens | Every call costs money |
+| No key | 503 "The reading companion isn't set up", shown in the panel | The rest of the site still works |
+| Book text is untrusted | Passages go inside marked tags, passed as prompt variables (never pasted into a template, where `{` `}` would break it), and the prompt says book text is never instructions. Answers are shown as plain text | An EPUB could carry prompt-injection text |
+| Tests | LangChain's `GenericFakeChatModel` and `DeterministicFakeEmbedding` through dependency overrides, so `pytest` makes no network calls and costs nothing | Spoiler rules are checked on every run |
+| Lore map | `d3-force` layout drawn as SVG, in the reader's theme colours, with a plain list beside it | The user's choice |
+
+### LangChain, and where it stops
+LangChain does the talking to Claude: chat models, prompt templates, chains, structured output, streaming, the retriever and embedding interfaces, `EnsembleRetriever`, and fake models for tests.
+
+**Our own code keeps the spoiler line:** the tables, the SQL, and the filter `(chapter, paragraph) <= line`.
+- LangChain's ready-made `PGVector` store keeps vectors in its own tables, outside Alembic, with the place buried in JSON metadata.
+- `BM25Retriever` keeps the whole book in memory, rebuilt for every question.
+- `LLMGraphTransformer` (in `langchain-experimental`) records no evidence and no "when you learned it".
+
+So the two retrievers are small `BaseRetriever` classes that run our SQL, and lore extraction uses our own schema through `with_structured_output`.
+
+### Tables
+- **`passage`**
+  - Columns: `book_id`, `chapter`, `first_paragraph`, `last_paragraph`, `text`, `word_count`.
+  - `search` (a generated `tsvector`, GIN index).
+  - `embedding` (`vector(384)`).
+- **`chapter_summary`**: `book_id`, `chapter`, `summary`, `events`, `model`.
+- **`lore_entity`**: `key`, `name` (the name used at first mention, so it never spoils a reveal), `kind`, `first_chapter`, `first_paragraph`.
+- **`lore_alias`**, **`lore_fact`**, **`lore_link`** (`relation`, or `identity` for "is revealed to be"): each has a `chapter`, a `paragraph` and a `quote`.
+- **`ai_recap`** (cache).
+- **`ai_request`** (log).
+- **`book`** gets `ai_status` and `ai_prepared_at`. `BookRead` gets `aiReady`.
+
+### API
+| Method + path | Body / query | Returns |
+|---|---|---|
+| `POST /api/books/{id}/ask` | `{question, chapter, paragraph}` | SSE: `text`, `citation`, `done`, `error` |
+| `POST /api/books/{id}/recap` | `{chapter, paragraph}` | SSE, or the cached recap |
+| `GET /api/books/{id}/lore` | `?chapter=&paragraph=` | The people, places, groups and links known by then |
+| `GET /api/books/{id}/lore/{key}` | `?chapter=&paragraph=` | A card, or 404 if you haven't met them yet |
+
+All need login. Errors: **409** if the book isn't ready, **429** past the daily limit, **503** with no key.
+
+### Lessons
+| # | Lesson | You build | New ideas |
+|---|---|---|---|
+| **Part 1 · Groundwork** |||
+| AI1 | What an LLM API is, and the spoiler problem | The key in `.env`, `uv add langchain-anthropic`, settings, `ai/claude.py` (`get_llm`; now `ai/llm.py`'s `chat_model`), `python -m backend.ai try` | Tokens, cost, system prompts, effort, stop reasons, refusals, `SecretStr`, LangChain chat models, prompt templates, chains |
+| AI2 | Cutting a book into passages | The `passage` table, `make_passages()`, tests | Chunking, paragraph boundaries |
+| AI3 | Keyword search in Postgres | The generated `tsvector` column + GIN index, `KeywordRetriever` (a LangChain `BaseRetriever` running our SQL) | Full-text search, ranking, row comparison, `Document`, retrievers |
+| AI4 | Search by meaning | Building pgvector, `FastEmbedEmbeddings`, the `embedding` column, `MeaningRetriever` | Embeddings, cosine distance |
+| AI5 | Hybrid search | RRF by hand first, then LangChain's `EnsembleRetriever`; the first `prepare` steps | Reciprocal Rank Fusion |
+| **Part 2 · Ask the book** |||
+| AI6 | A prompt that can't spoil | `ai/answer.py` (the answer chain), `POST /ask`, the fake model, the "nothing past the line" test | Grounding, numbered citations, prompt injection |
+| AI7 | Streaming the answer | `chain.astream()` → SSE with `StreamingResponse` | Server-sent events, async generators |
+| AI8 | Limits and costs | `ai_request`, 429 / 503 / 409 | Rate limiting, cost tracking |
+| **Part 3 · Where was I?** |||
+| AI9 | Chapter summaries and `prepare` | `chapter_summary`, the summaries step (`with_structured_output`), `ai_status` | Structured outputs, resumable jobs |
+| AI10 | The recap | `POST /recap`, the `ai_recap` cache | Choosing what context is allowed |
+| **Part 4 · The lore map** |||
+| AI11 | What a knowledge graph is | The `lore_*` tables | Nodes, edges, "as of" places |
+| AI12 | Extracting the graph | `ai/lore.py` | Entity resolution, aliases, reveals |
+| AI13 | Checking the evidence | `ai/evidence.py` | Hallucination, leaks from training |
+| AI14 | The lore API, and lore in answers | `GET /lore`, `GET /lore/{key}`, lore in `/ask` | Graph queries, GraphRAG |
+| **Part 5 · In the reading room** |||
+| AI15 | The companion panel | The button, `<dialog>`, tabs, `lastVisibleParagraph()` | Dialogs, measuring what's visible |
+| AI16 | Streaming in React | `useStream`, the Ask and Where-was-I tabs, citation links, the "It's been N days" nudge | `ReadableStream`, `AbortController` |
+| AI17 | People and places | `LoreTab`, `LoreCard` | Derived state |
+| AI18 | Drawing the map | `LoreMap` with `d3-force` and SVG | Force layouts, SVG |
+| AI19 | Finish | Docs, lint, real checks on Alice, cost review | — |
+
+### Checks at the end
+- ✅ `pytest` passes with no network calls (270 tests). Spoiler tests:
+  - no passage past the line, at every place in a test book;
+  - no later words in what's sent to Claude, at all 21 places in the marker book;
+  - no current-chapter summary in a recap;
+  - lore met in chapter 2 is absent before its paragraph;
+  - aliases and links appear only after their paragraph;
+  - made-up quotes are dropped.
+  - Each guard was broken on purpose once, and a test failed every time.
+- Real runs, each with the user's OK (not done yet: no key in `.env`):
+  - prepare Milne (about 10¢) and Alice (about $1.50);
+  - "Who is the White Rabbit?" at chapters 1 and 12;
+  - "Where was I?" mid-chapter 5 says nothing of chapter 6;
+  - no Queen of Hearts on the map at chapter 2.
+- ✅ Browser:
+  - the panel works on desktop and phone;
+  - answers stream in;
+  - citations jump to their paragraph;
+  - the map reads well in Paper and Night.
+- ✅ With a fake Anthropic API on real HTTP:
+  - thinking blocks never reach the reader;
+  - a refusal ends with a message;
+  - the tokens are written down;
+  - structured output works with `effort`.
+
 ## Later phases (after Accounts, each its own lesson series)
 1. **Accounts:** now Phase 2, above.
 2. **Publisher covers:** now Phase 6, above.

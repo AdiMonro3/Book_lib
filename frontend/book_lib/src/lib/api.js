@@ -15,7 +15,7 @@ export class ApiError extends Error {
  *   401, 404, 409: it's already a sentence, like "Wrong email or password."
  *   422: it's a list of problems, like [{ loc: ['body', 'email'], msg: 'value is not a valid email address: …' }]
  */
-const messageFrom = (detail) => {
+export const messageFrom = (detail) => {
   if (typeof detail === 'string') return detail
   if (Array.isArray(detail) && detail.length > 0) {
     const { loc, msg } = detail[0]

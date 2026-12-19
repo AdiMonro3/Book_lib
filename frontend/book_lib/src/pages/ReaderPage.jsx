@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useAuth } from '../auth/AuthContext'
+import CompanionPanel from '../components/companion/CompanionPanel'
 import ReaderBookmarks from '../components/reader/ReaderBookmarks'
 import ReaderContents from '../components/reader/ReaderContents'
 import ReaderSettings from '../components/reader/ReaderSettings'
 import useApi from '../hooks/useApi'
+import useCompanion from '../hooks/useCompanion'
+import useDaysAway from '../hooks/useDaysAway'
 import useReaderSettings from '../hooks/useReaderSettings'
 import useReadingPlace from '../hooks/useReadingPlace'
 import { getJson, sendJson } from '../lib/api'
@@ -23,6 +26,9 @@ const BREATHING_ROOM = 24
 
 // How far the arrow keys move the page, in pixels: about a line of text.
 const LINE = 40
+
+// Away from a book this many days or more, and the reading companion offers a recap.
+const NUDGE_DAYS = 3
 
 // Scroll the page so this paragraph sits at its top.
 const scrollToParagraph = (paragraph, pageRef) => {
@@ -47,7 +53,7 @@ const ReaderBar = ({ title, children }) => {
             {title}
           </p>
         )}
-        <div className="ml-auto flex items-center gap-3">{children}</div>
+        <div className="ml-auto flex items-center gap-2 sm:gap-3">{children}</div>
       </div>
     </header>
   )
@@ -119,6 +125,9 @@ const Reader = ({ bookId, position, settings }) => {
   const drawerRef = useRef(null)
   const [bookmarks, setBookmarks] = useState(null)
   const [isSavingBookmark, setIsSavingBookmark] = useState(false)
+  const companion = useCompanion({ bookId, chapter: position, textRef, pageRef })
+  const daysAway = useDaysAway(bookId, Boolean(user))
+  const [isNudgeClosed, setIsNudgeClosed] = useState(false)
 
   // Which chapter (and starting paragraph) is on screen, once it's there.
   const chapterKey = chapter && !isLoading ? `${position}?p=${startAt}` : null
@@ -242,13 +251,40 @@ const Reader = ({ bookId, position, settings }) => {
   const bookmarkButton = (
     <button
       type="button"
-      className="h-10 cursor-pointer rounded-[5px] bg-(--reader-current) px-4 text-xs text-(--reader-ink) disabled:cursor-wait lg:w-40"
+      className="h-10 cursor-pointer rounded-[5px] bg-(--reader-current) px-3 text-xs text-(--reader-ink) disabled:cursor-wait sm:px-4 lg:w-40"
       disabled={!isReady || isSavingBookmark}
       onClick={saveBookmark}
     >
-      {isSavingBookmark ? 'Saving…' : isBookmarked ? 'Bookmarked ✓' : 'Save bookmark'}
+      {isSavingBookmark ? (
+        'Saving…'
+      ) : isBookmarked ? (
+        'Bookmarked ✓'
+      ) : (
+        <>
+          {/* Shorter on phones, so the bar's buttons fit beside the logo. */}
+          <span className="sm:hidden">Bookmark</span>
+          <span className="hidden sm:inline">Save bookmark</span>
+        </>
+      )}
     </button>
   )
+
+  // The reading companion: always offered. If it can't answer (the book isn't prepared, the
+  // server has no key, you're logged out), the panel shows the API's message.
+  const companionButton = (
+    <button
+      type="button"
+      className="h-10 cursor-pointer rounded-[5px] border border-(--reader-rule) px-2.5 text-xs text-(--reader-ink) disabled:cursor-wait sm:px-3"
+      aria-haspopup="dialog"
+      disabled={!isReady}
+      onClick={() => companion.open()}
+    >
+      <span className="sm:hidden">Ask</span>
+      <span className="hidden sm:inline">Companion</span>
+    </button>
+  )
+  // Back after a while: offer a recap, once.
+  const showNudge = isReady && daysAway >= NUDGE_DAYS && !isNudgeClosed
 
   // ---- The states with no chapter to show ----
 
@@ -331,6 +367,7 @@ const Reader = ({ bookId, position, settings }) => {
         >
           Contents
         </button>
+        {companionButton}
         {bookmarkButton}
       </ReaderBar>
 
@@ -339,6 +376,31 @@ const Reader = ({ bookId, position, settings }) => {
         <aside className="hidden w-[260px] shrink-0 flex-col overflow-y-auto pt-[18px] pr-2 lg:flex">{sidebar('contents')}</aside>
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col lg:max-w-[790px]">
+          {showNudge && (
+            <div className="mb-3 flex shrink-0 items-center gap-3 rounded-panel border border-(--reader-rule) bg-(--reader-panel) px-4 py-2 text-[13px] text-(--reader-ink)">
+              <p className="flex-1">
+                It’s been {daysAway} days. <span className="hidden sm:inline">Want a quick reminder of where you were?</span>
+              </p>
+              <button
+                type="button"
+                className="h-8 shrink-0 cursor-pointer rounded-[5px] bg-(--reader-button) px-3 text-xs text-(--reader-button-text)"
+                onClick={() => {
+                  setIsNudgeClosed(true)
+                  companion.open('recap', { recapNow: true })
+                }}
+              >
+                Where was I?
+              </button>
+              <button
+                type="button"
+                aria-label="No thanks"
+                className="cursor-pointer px-1 text-base leading-none text-(--reader-muted) hover:text-(--reader-ink)"
+                onClick={() => setIsNudgeClosed(true)}
+              >
+                ×
+              </button>
+            </div>
+          )}
           {/* The page: a sheet with a border, as tall as the space allows, scrolling on its own. It's
               focused when a chapter opens, so the keys scroll it; a darker border shows that, not a ring. */}
           <div
@@ -431,6 +493,9 @@ const Reader = ({ bookId, position, settings }) => {
         </button>
         {sidebar('drawer')}
       </dialog>
+
+      {/* The reading companion, from the right. */}
+      <CompanionPanel companion={companion} chapterTitle={chapter ? chapterName(chapter) : ''} />
     </div>
   )
 }

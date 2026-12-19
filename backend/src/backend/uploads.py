@@ -409,6 +409,10 @@ def publish(session: Session, upload: EpubUpload, admin: User) -> Book:
         words_before += chapter["words"]
     book.chapter_count = len(included)
     book.word_count = words_before
+    # The companion's passages, summaries and lore went with the old chapters: it has to be
+    # prepared again for the new text.
+    book.ai_status = "none"
+    book.ai_prepared_at = None
     book.description = details.get("description") or book.description
     book.language = details.get("language") or book.language
 

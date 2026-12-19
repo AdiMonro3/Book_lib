@@ -5,9 +5,11 @@ from backend.routers import (
     auth,
     bookmarks,
     books,
+    companion,
     covers,
     genres,
     health,
+    lore,
     publisher,
     reading,
     review,
@@ -23,7 +25,9 @@ create an account to log in, save books to your own bookshelf, and sort them
 into shelves you name yourself. Readers can apply to become publishers; once an
 admin approves them, publishers can upload covers for their books, and EPUBs that
 bring a book's whole text. Anyone can read a book whose text is published, and logged-in
-readers keep their place and bookmarks on every device.
+readers keep their place and bookmarks on every device. Once a book is prepared for it,
+the reading companion answers questions and recaps the story, using only what the reader
+has read so far, and shows a map of the people and places they've met.
 
 All data lives in PostgreSQL. JSON keys are camelCase (`coverUrl`, `genreCounts`),
 so the frontend can use them as they are.
@@ -60,6 +64,15 @@ TAGS = [
         "description": "For admins: approve or reject applications, publish or reject uploads.",
     },
     {"name": "reading", "description": "Your place in each book, and your bookmarks."},
+    {
+        "name": "companion",
+        "description": 'The reading companion: ask the book, or "Where was I?". '
+        "Answers use only what you've read, and stream back as server-sent events.",
+    },
+    {
+        "name": "lore",
+        "description": "The lore map: the people, places and groups you've met so far.",
+    },
 ]
 
 app = FastAPI(
@@ -83,3 +96,5 @@ app.include_router(uploads.router)
 app.include_router(upload_review.router)
 app.include_router(reading.router)
 app.include_router(bookmarks.router)
+app.include_router(companion.router)
+app.include_router(lore.router)

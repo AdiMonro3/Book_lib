@@ -6,9 +6,11 @@ Every test talks to the shelf_test database, never to your real shelf database.
 import pytest
 from alembic import command
 from alembic.config import Config
+from fakes import WordEmbeddings
 from sqlalchemy import create_engine, delete, make_url, text, update
 from sqlalchemy.orm import Session
 
+from backend.ai.embeddings import get_embeddings
 from backend.config import BACKEND_DIR, settings
 from backend.db import get_session
 from backend.main import app
@@ -27,6 +29,8 @@ def get_test_session():
 
 # Whenever an endpoint asks for get_session, FastAPI calls get_test_session instead.
 app.dependency_overrides[get_session] = get_test_session
+# And the reading companion's meaning model is a quick stand-in (tests/fakes.py).
+app.dependency_overrides[get_embeddings] = WordEmbeddings
 
 
 @pytest.fixture(scope="session")
@@ -68,7 +72,7 @@ SEEDED_BOOKS = [book["id"] for book in load_json("books.json")]
 @pytest.fixture
 def books_back_as_they_were(db_session):
     """After the test, the library is as books.json has it again: 12 books, with drawn
-    covers, no publisher and no text to read, and nobody's uploads.
+    covers, no publisher, no text to read and no reading companion, and nobody's uploads.
 
     The books are shared by every test, and test_books.py expects them as books.json has them.
     """
@@ -81,6 +85,7 @@ def books_back_as_they_were(db_session):
     db_session.execute(text("DELETE FROM chapter"))
     db_session.execute(text("DELETE FROM reading_progress"))
     db_session.execute(text("DELETE FROM bookmark"))
+    db_session.execute(text("DELETE FROM ai_request"))
     db_session.execute(
         update(Book).values(
             cover_url=None,
@@ -89,6 +94,8 @@ def books_back_as_they_were(db_session):
             language=None,
             chapter_count=0,
             word_count=0,
+            ai_status="none",
+            ai_prepared_at=None,
         )
     )
     db_session.commit()

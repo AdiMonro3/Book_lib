@@ -118,9 +118,14 @@ def find_first(element: Element, tag: str) -> Element | None:
 
 
 def text_of(node) -> str:
-    """All the text inside an element, as it is (spaces and all)."""
+    """All the text inside an element, as it is (spaces and all).
+
+    A line break (<br>) counts as a space, so the lines of a poem don't run together.
+    """
     if isinstance(node, str):
         return node
+    if node.tag == "br":
+        return " "
     return "".join(text_of(child) for child in node.children)
 
 

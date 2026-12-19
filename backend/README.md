@@ -1,11 +1,12 @@
 # Shelf API
 
-The backend for **Shelf**, a website for browsing classic books. It's a FastAPI app that serves the book catalog from PostgreSQL. It can search, filter by genre and year, and sort, and it gives the per-genre counts that the library sidebar shows. It also handles accounts (sign-up, login with a secure cookie, and logout) and each reader's bookshelf of saved books, which they can sort into shelves they name themselves. Readers can apply to become publishers; once an admin approves them, they can upload a real cover for each book they publish. Publishers and admins add books by uploading **EPUB** files, which bring each book's whole text: an admin checks and publishes them, and then anyone can read them in the reading room, where logged-in readers keep their place and bookmarks.
+The backend for **Shelf**, a website for browsing classic books. It's a FastAPI app that serves the book catalog from PostgreSQL. It can search, filter by genre and year, and sort, and it gives the per-genre counts that the library sidebar shows. It also handles accounts (sign-up, login with a secure cookie, and logout) and each reader's bookshelf of saved books, which they can sort into shelves they name themselves. Readers can apply to become publishers; once an admin approves them, they can upload a real cover for each book they publish. Publishers and admins add books by uploading **EPUB** files, which bring each book's whole text: an admin checks and publishes them, and then anyone can read them in the reading room, where logged-in readers keep their place and bookmarks. Once an admin prepares a book, the **reading companion** (Claude, through LangChain) recaps the story and answers questions about it, using only what the reader has read so far, and draws a map of the people and places they've met.
 
 ## What you need
 
 - Python 3.13 and [uv](https://docs.astral.sh/uv/)
-- PostgreSQL 15 or newer, running on `localhost:5432`
+- PostgreSQL 15 or newer, running on `localhost:5432`, with the [pgvector](https://github.com/pgvector/pgvector) extension installed (step 2 below)
+- For the reading companion only: an Anthropic API key
 
 ## Set up
 
@@ -23,6 +24,17 @@ Run everything from the `backend/` folder.
    createdb shelf
    createdb shelf_test
    ```
+
+   Then install pgvector into PostgreSQL, once. The reading companion keeps each passage's "meaning" in a pgvector column, and a migration turns it on in `shelf` (and the tests in `shelf_test`). Homebrew's `pgvector` only fits PostgreSQL 18 and newer, so for Homebrew's PostgreSQL 15 build it from source (the Xcode command line tools are enough):
+
+   ```sh
+   git clone --branch v1.0.0 --depth 1 https://github.com/pgvector/pgvector.git /tmp/pgvector
+   cd /tmp/pgvector
+   make PG_CONFIG=/opt/homebrew/opt/postgresql@15/bin/pg_config
+   make install PG_CONFIG=/opt/homebrew/opt/postgresql@15/bin/pg_config
+   ```
+
+   On a hosted PostgreSQL, pgvector is usually there already.
 
 3. Copy the example settings:
 
@@ -109,6 +121,10 @@ To run it together with the website, see the [README one folder up](../README.md
 | GET | `/api/me/bookmarks` | Your bookmarks, the newest first, or one book's in reading order with `?book=moby-dick` |
 | POST | `/api/me/bookmarks` | Bookmarks a paragraph from `{"bookId", "chapter", "paragraph"}`: 201, or 200 with the same bookmark if it's already there |
 | DELETE | `/api/me/bookmarks/{bookmark_id}` | Removes one of your bookmarks: 204 |
+| POST | `/api/books/{book_id}/ask` | Asks the reading companion `{"question", "chapter", "paragraph"}`. The answer streams back as server-sent events (see below), using only the book up to that place |
+| POST | `/api/books/{book_id}/recap` | "Where was I?" for `{"chapter", "paragraph"}`: a short recap, streamed the same way. A recap already written for that place comes back at once |
+| GET | `/api/books/{book_id}/lore?chapter=&paragraph=` | The lore map at that place: the `entries` (people, places, groups and things) you've met, with their other names and how many facts you know, and the `links` between them |
+| GET | `/api/books/{book_id}/lore/{key}?chapter=&paragraph=` | One entry's card: its names, the facts in the order you learned them, and its links. 404 if you haven't met it yet, the same as if it didn't exist |
 
 `/api/books` takes these query parameters, all optional:
 
@@ -188,6 +204,60 @@ uv run python -m backend.epub data/epubs/moby-dick.epub --chapter 3
 
 The first lists the details and every chapter; the second prints one chapter's HTML. `data/epubs/` is for EPUBs to try things on: git ignores it. The [Standard Ebooks](https://standardebooks.org) EPUBs of the 11 books it has are there, plus *When We Were Very Young*; *A Room of One's Own* isn't on Standard Ebooks.
 
+## The reading companion
+
+Three things in the reading room, all using **only what the reader has read**:
+
+- **Where was I?** A short recap of the story up to the reader's place.
+- **Ask.** A question about the book, answered with links back to the paragraphs it used.
+- **People & places.** A map of everyone and everything the reader has met, with a card for each.
+
+**The spoiler line.** The reading room sends the reader's place: the chapter, and the last paragraph whose end they've seen. Everything the companion uses has a place too, and only what's at or before the reader's is used. In SQL that's `(chapter, last_paragraph) <= (3, 12)`. Claude knows many classics already, so the prompts tell it to use only the text it's given, and every lore fact must quote the paragraph it comes from. Quotes that aren't really there are dropped.
+
+**Preparing a book.** An admin does it once per book. The last two steps cost money, so it says roughly how much first and asks:
+
+```sh
+uv run python -m backend.ai prepare alices-adventures-in-wonderland
+```
+
+1. **passages**: each chapter cut into passages of about 200 words, at paragraph ends (free).
+2. **embeddings**: each passage's meaning as 384 numbers, from a small model that runs on this computer (free; the model, about 130 MB, downloads into `models/` the first time; a few minutes for a long novel).
+3. **summaries**: Claude summarises each chapter, seeing only that chapter (about $1.50 for a 120,000-word novel on Opus 5.5).
+4. **lore**: Claude reads the chapters in order and lists who and what appears, other names, facts and links, each with its paragraph and a quote (about $5 for a 120,000-word novel).
+
+Each step skips what's done, so a run that stopped can simply be run again. `--step embeddings` runs one step. When all four are done, the book's `aiReady` is `true` and the companion can answer. The reading room always shows the Companion button. Until then (or with no key, or no credit on the account) the panel shows the API's own error, such as "The reading companion isn't ready for this book yet." Publishing a new text for the book removes everything the companion made from the old one.
+
+```sh
+uv run python -m backend.ai search alices-adventures-in-wonderland "Who stole the tarts?" --at 12 100
+uv run python -m backend.ai costs
+```
+
+`search` shows what the companion would find for a reader at chapter 12, paragraph 100 (`--how keyword`, `meaning` or `both`). `costs` adds up every Claude call so far from the `ai_request` table.
+
+**How an answer is made.** Keyword search (PostgreSQL full-text search) and meaning search (pgvector) each find 20 passages before the reader's place. Reciprocal Rank Fusion merges them, and the best 8 go to Claude in book order. Claude also gets the last ~600 words before the place, and notes on anyone the question names. Book text goes in as quoted material, never as instructions. Recaps use the summaries of the finished chapters, never the current chapter's, which covers the rest of it, plus the current chapter's text up to the place.
+
+**Streaming.** `/ask` and `/recap` answer with `text/event-stream`:
+
+```
+event: sources            /ask only: the passages the answer may cite, numbered from 1
+data: {"sources": [{"n": 1, "chapter": 3, "firstParagraph": 10, "lastParagraph": 14, "chapterName": "..."}]}
+
+event: text               the next few words
+data: {"text": "The White Rabbit is "}
+
+event: done               finished
+data: {"cached": false}
+
+event: error              stopped, with a message for the reader
+data: {"message": "The companion can't answer that."}
+```
+
+Try it with `curl -N`, which shows each event as it arrives.
+
+**Limits.** All four endpoints need a login. Each reader may ask for 30 answers and recaps in 24 hours (`AI_DAILY_LIMIT` in `.env`); cached recaps don't count. They answer 409 if the book isn't prepared, 429 past the limit, and 503 if there's no `ANTHROPIC_API_KEY`.
+
+**Tests.** `tests/fakes.py` has stand-ins for Claude and the meaning model, so `pytest` makes no network calls and costs nothing. The marker book in it says where each paragraph is ("Marker c2p3"), and the tests ask at every place in it and check that nothing past the place reached Claude.
+
 ## Endpoints that need a login
 
 Add a `CurrentUser` parameter. FastAPI then answers 401 to anyone who isn't logged in, and hands your function the logged-in `User`. `routers/shelf.py` is a full example:
@@ -251,6 +321,18 @@ src/backend/
   epub_text.py     the EPUB's pages → chapters of safe HTML
   uploads.py       EPUB uploads: from the file to a draft, and from a draft to a book
   reading.py       a stored chapter's paragraphs, for bookmarks
+  ai/              the reading companion; `python -m backend.ai`
+    llm.py           the chat model (Claude), and what calls cost: the only file that knows it's Claude
+    passages.py      chapters → passages
+    embeddings.py    the local meaning model
+    search.py        keyword, meaning and hybrid search, all stopping at the reader's place
+    answer.py        the prompt for answers
+    summaries.py     chapter summaries
+    recap.py         the prompt for "Where was I?"
+    lore.py          the lore map: extraction, checks, and what a reader knows at a place
+    evidence.py      checking that a quote is really in its paragraph
+    prepare.py       the prepare steps
+    usage.py         the request log, the daily limit, costs
   applications.py  applications to become a publisher, shared by two routers
   admin.py         the admin commands: admins, publishers, their books, publish-epub
   schemas.py       the JSON shapes the API takes in and sends back
@@ -259,5 +341,6 @@ src/backend/
   db.py            the database connection
   config.py        reads the settings from .env
   seed.py          loads data/ into the tables
+models/            the meaning model, once downloaded (not in git)
 tests/             the pytest tests
 ```
