@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -284,7 +285,7 @@ class EpubUpload(Base):
         ForeignKey("user_account.id", ondelete="CASCADE"), index=True
     )
 
-    # The file as it was uploaded, kept in uploads/epubs/ under a name we chose, so it can
+    # The file as it was uploaded, kept in stored_file under a name we chose, so it can
     # be read again if the importer improves. original_name is what it was called.
     file_name: Mapped[str]
     original_name: Mapped[str]
@@ -320,6 +321,27 @@ class EpubUpload(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_by_id: Mapped[int | None] = mapped_column(
         ForeignKey("user_account.id", ondelete="SET NULL")
+    )
+
+
+class StoredFile(Base):
+    """An uploaded file, a cover or an EPUB, kept in the database.
+
+    Once Shelf is online, the server's own disk is wiped whenever it restarts, so a
+    file saved there would vanish. Kept here, it lasts as long as the rows that use it.
+    """
+
+    __tablename__ = "stored_file"
+
+    # The file's name, like moby-dick-1a2b3c4d.webp. Shelf makes the names up itself,
+    # so they're never something an uploader typed.
+    name: Mapped[str] = mapped_column(primary_key=True)
+    # What kind of file it is, like image/webp. Sent as Content-Type when it's served.
+    media_type: Mapped[str]
+    # The file itself, byte for byte. Postgres keeps it in a bytea column.
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
 
 

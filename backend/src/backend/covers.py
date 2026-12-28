@@ -3,12 +3,12 @@
 import io
 import re
 import secrets
-from pathlib import Path
 
 from fastapi import HTTPException
 from PIL import Image, ImageOps
+from sqlalchemy.orm import Session
 
-from backend.config import settings
+from backend.files import delete_file, save_file
 
 # Twice the size covers are drawn on the site (195 × 245), so they stay sharp on
 # high-density screens such as phones and Retina Macs.
@@ -33,11 +33,6 @@ FILE_NAME = re.compile(r"[a-z0-9-]+-[0-9a-f]{8}\.webp")
 
 NOT_AN_IMAGE = "That file isn’t a JPEG, PNG or WebP image we can open."
 TOO_MANY_PIXELS = "That image has more than 50 megapixels."
-
-
-def covers_dir() -> Path:
-    """The folder that holds the cover files: uploads/covers/."""
-    return settings.uploads_dir / "covers"
 
 
 def read_upload(file) -> bytes:
@@ -94,20 +89,18 @@ def make_cover(data: bytes) -> bytes:
     return output.getvalue()
 
 
-def save_cover(book_id: str, webp: bytes) -> str:
-    """Save a cover file and return its URL, like /api/covers/moby-dick-1a2b3c4d.webp.
+def save_cover(session: Session, book_id: str, webp: bytes) -> str:
+    """Save a cover and return its URL, like /api/covers/moby-dick-1a2b3c4d.webp.
 
     Every upload gets a new name, so browsers never show an old cover they remember.
+    It's saved at the next commit, together with whatever points at it.
     """
-    folder = covers_dir()
-    folder.mkdir(parents=True, exist_ok=True)
     name = f"{book_id}-{secrets.token_hex(4)}.webp"
-    (folder / name).write_bytes(webp)
+    save_file(session, name, webp, "image/webp")
     return URL_PREFIX + name
 
 
-def delete_cover(url: str | None) -> None:
-    """Delete the file behind a cover URL, if it's one of ours and still there."""
+def delete_cover(session: Session, url: str | None) -> None:
+    """Delete the cover behind a URL, if it's one of ours. It's gone at the next commit."""
     if url and url.startswith(URL_PREFIX):
-        # Path(...).name keeps only the file name, so a URL can't point outside the folder.
-        (covers_dir() / Path(url).name).unlink(missing_ok=True)
+        delete_file(session, url.removeprefix(URL_PREFIX))

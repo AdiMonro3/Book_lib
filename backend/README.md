@@ -68,7 +68,7 @@ Then open:
 - http://localhost:8000/api/books for the API
 - http://localhost:8000/docs for interactive docs, where you can try every endpoint
 
-To run it together with the website, see the [README one folder up](../README.md).
+To run it together with the website, see the [README one folder up](../README.md). To put it online, see [DEPLOY.md](../DEPLOY.md).
 
 ## Endpoints
 
@@ -81,7 +81,7 @@ To run it together with the website, see the [README one folder up](../README.md
 | GET | `/api/books/{book_id}/chapters` | The book and its contents: each chapter's `position`, `label`, `title`, `part` and `words`, and `totalWords`. Empty if it can't be read yet |
 | GET | `/api/books/{book_id}/chapters/{position}` | One chapter's text as safe `html`, with `wordsBefore`, `totalWords` and `chapterCount` (for "8% of the book"), or 404 |
 | POST | `/api/auth/register` | Creates an account and logs you in: 201 with `id`, `name`, `email`, `role` (`"reader"`) and `isAdmin`, 409 if the email is taken, 422 if a field is invalid |
-| POST | `/api/auth/login` | Logs you in: 200 with the account, or 401 `Wrong email or password.` |
+| POST | `/api/auth/login` | Logs you in: 200 with the account, or 401 `Wrong email or password.` After 5 wrong passwords for one account (or 50 for any) from one address in 15 minutes: 429, with `Retry-After` |
 | POST | `/api/auth/logout` | Logs you out: 204 |
 | GET | `/api/auth/me` | The logged-in account, or 401 `Not logged in.` |
 | GET | `/api/me/shelf` | Your saved books, the newest first |
@@ -176,12 +176,13 @@ The same commands can also do things by hand, without an application:
 | `list` | The admins, then every publisher with their books |
 | `publish-epub FILE you@example.com --book moby-dick` | Uploads an EPUB as this admin and publishes it straight away, as the text of an existing book |
 | `publish-epub FILE you@example.com --year 1924 --genre childrens-fiction` | The same for a new book. Without `--year` and `--genre` it stops, and leaves a draft to finish on the website |
+| `import-files` | Copies the covers and EPUBs from the old `uploads/` folder into the database, where they live now. Safe to run again. Afterwards you can delete `uploads/` |
 
 Each one runs as `uv run python -m backend.admin <command>` from `backend/`.
 
 ### Covers
 
-Publishers upload covers on the Publisher page, which calls `PUT /api/publisher/books/{book_id}/cover`. The API checks the image (JPEG, PNG or WebP, by what's really in the file), turns phone photos upright, crops the middle to the cover's shape, and saves it as a 390 × 490 WebP in `uploads/covers/`. Git ignores that folder, so the covers live only on this computer. Set `UPLOADS_DIR` in `.env` to keep them somewhere else. Every upload gets a new file name, so browsers may keep a cover for a year without asking again.
+Publishers upload covers on the Publisher page, which calls `PUT /api/publisher/books/{book_id}/cover`. The API checks the image (JPEG, PNG or WebP, by what's really in the file), turns phone photos upright, crops the middle to the cover's shape, and saves it as a 390 × 490 WebP **in the database** (the `stored_file` table), in the same commit as the book's new `coverUrl`. Online, the server's own disk is wiped whenever it restarts, so files never go there. Every upload gets a new name, so browsers may keep a cover for a year without asking again.
 
 ## Books from EPUBs
 
@@ -192,7 +193,7 @@ A book's text comes from an EPUB: a zip of small web pages with a description of
 3. **Review.** A publisher sends it for review. An admin publishes it or rejects it with a reason, which the publisher sees, and they can correct it and send it again. An admin's own uploads can be published straight away.
 4. **Publish.** In one transaction: a new book (its id from its title, a drawn cover in one of the 12 covers' colours, or the EPUB's cover) or an existing book whose chapters are replaced. New books uploaded by a publisher are theirs.
 
-The uploaded file is kept in `uploads/epubs/`, so it can be read again if the importer improves. To see what the importer makes of an EPUB without uploading it:
+The uploaded file is kept in the database too (`stored_file`), so it can be read again if the importer improves. To see what the importer makes of an EPUB without uploading it:
 
 ```sh
 uv run python -m backend.epub data/epubs/moby-dick.epub
@@ -282,7 +283,7 @@ uv run ruff check
 uv run ruff format
 ```
 
-The tests use the `shelf_test` database. On every run they empty it, build the tables by running every migration, and load the data, so they never touch your `shelf` data. Covers and EPUBs uploaded by the tests go to a temporary folder, never to `uploads/`. The tests make their own tiny EPUBs (`tests/epub_maker.py`); `test_real_epubs.py` also reads every EPUB in `data/epubs/` and checks each chapter is safe, and is skipped if there are none.
+The tests use the `shelf_test` database. On every run they empty it, build the tables by running every migration, and load the data, so they never touch your `shelf` data. Covers and EPUBs uploaded by the tests are saved in `shelf_test` too. The tests make their own tiny EPUBs (`tests/epub_maker.py`); `test_real_epubs.py` also reads every EPUB in `data/epubs/` and checks each chapter is safe, and is skipped if there are none.
 
 ## Changing the tables
 
@@ -310,13 +311,15 @@ alembic.ini        Alembic's settings
 migrations/        env.py, and versions/ with one file per table change
 data/              genres.json and books.json, the data that seed.py loads
 data/epubs/        EPUBs to try the importer on (not in git)
-uploads/covers/    the covers publishers uploaded (not in git)
-uploads/epubs/     the EPUBs uploaded on the website (not in git)
+start.sh           how the Docker container starts: migrations, then the server
 src/backend/
   main.py          creates the app and plugs in the routers
   routers/         the endpoints, one file per group
   catalog.py       the SQL for searching, filtering, sorting and counting
   covers.py        checks, crops and saves uploaded cover images
+  files.py         uploaded files (covers, EPUBs), kept in the stored_file table
+  website.py       serves the built website, once deployed (SITE_DIR)
+  limits.py        the login limit, the request-size limit, safety headers
   epub.py          opens an EPUB safely and reads its details; `python -m backend.epub`
   epub_text.py     the EPUB's pages → chapters of safe HTML
   uploads.py       EPUB uploads: from the file to a draft, and from a draft to a book
@@ -334,7 +337,7 @@ src/backend/
     prepare.py       the prepare steps
     usage.py         the request log, the daily limit, costs
   applications.py  applications to become a publisher, shared by two routers
-  admin.py         the admin commands: admins, publishers, their books, publish-epub
+  admin.py         the admin commands: admins, publishers, their books, publish-epub, import-files
   schemas.py       the JSON shapes the API takes in and sends back
   security.py      password hashing, login tokens, CurrentUser, CurrentPublisher, CurrentAdmin, CurrentUploader
   models.py        the database tables

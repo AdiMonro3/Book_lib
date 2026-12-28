@@ -6,7 +6,10 @@ from sqlalchemy.orm import Session
 
 from backend.config import settings
 
-engine = create_engine(settings.db_url)
+# pool_pre_ping: before reusing a connection, check it still works. Neon closes
+# connections while its database sleeps (after 5 idle minutes), and without the check
+# the first request after a quiet spell would fail.
+engine = create_engine(settings.db_url, pool_pre_ping=True)
 
 
 def get_session():

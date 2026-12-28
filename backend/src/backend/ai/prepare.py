@@ -46,6 +46,17 @@ class PrepareError(Exception):
     """A step couldn't finish. The message says which chapter, and why."""
 
 
+def before_a_long_wait(session: Session) -> None:
+    """End the transaction before waiting on something slow: a call to Claude, loading the
+    meaning model, or a question for the person running the command.
+
+    Neon ends a connection that sits idle inside a transaction for 5 minutes
+    (idle_in_transaction_session_timeout), and one of these waits can take longer. Objects
+    read so far expire, so read what the wait needs into plain values first.
+    """
+    session.commit()
+
+
 def passages_left(session: Session, book: Book) -> int:
     """1 if the book still has to be cut into passages, else 0."""
     has_any = session.scalar(
@@ -134,28 +145,27 @@ def make_summaries(
 ) -> float:
     """Summarise each chapter that has no summary yet. Returns what it cost."""
     cost = 0.0
+    book_id, title, author = book.id, book.title, book.author
     for chapter in chapters_without(session, book, ChapterSummary):
-        reply = summarise(
-            llm,
-            book.title,
-            book.author,
-            chapter.position,
-            chapter_name(chapter),
-            paragraph_texts(chapter.html),
-        )
+        position, name = chapter.position, chapter_name(chapter)
+        paragraphs = paragraph_texts(chapter.html)
+        before_a_long_wait(session)
+        reply = summarise(llm, title, author, position, name, paragraphs)
         notes, raw = reply["parsed"], reply["raw"]
         model = raw.response_metadata.get("model_name", "?")
-        record(session, "summary", model, book_id=book.id, message=raw)
+        # Written down at once: the call is paid for even if its reply can't be used.
+        record(session, "summary", model, book_id=book_id, message=raw)
+        session.commit()
         cost += cost_of(model, tokens_of(raw))
         if notes is None:
             raise PrepareError(
-                f"Claude's summary of chapter {chapter.position} couldn't be read"
+                f"Claude's summary of chapter {position} couldn't be read"
                 f" (it stopped because: {why_it_stopped(raw)})."
             )
         session.add(
             ChapterSummary(
-                book_id=book.id,
-                chapter=chapter.position,
+                book_id=book_id,
+                chapter=position,
                 summary=notes.summary,
                 one_line=notes.one_line,
                 events=notes.events,
@@ -163,7 +173,7 @@ def make_summaries(
             )
         )
         session.commit()
-        say(f"  chapter {chapter.position}: {notes.one_line}  (${cost:.2f} so far)")
+        say(f"  chapter {position}: {notes.one_line}  (${cost:.2f} so far)")
     return cost
 
 
@@ -172,25 +182,27 @@ def make_lore(
 ) -> float:
     """Read each chapter not read yet for the lore map, in order. Returns what it cost."""
     cost = 0.0
+    book_id, title, author = book.id, book.title, book.author
     for chapter in chapters_without(session, book, LoreChapter):
+        position = chapter.position
         paragraphs = paragraph_texts(chapter.html)
-        reply = read_chapter_lore(
-            llm, book.title, book.author, cast_list(session, book.id), paragraphs
-        )
+        cast = cast_list(session, book_id)
+        before_a_long_wait(session)
+        reply = read_chapter_lore(llm, title, author, cast, paragraphs)
         found, raw = reply["parsed"], reply["raw"]
         model = raw.response_metadata.get("model_name", "?")
-        record(session, "lore", model, book_id=book.id, message=raw)
+        # Written down at once: the call is paid for even if its reply can't be used.
+        record(session, "lore", model, book_id=book_id, message=raw)
+        session.commit()
         cost += cost_of(model, tokens_of(raw))
         if found is None:
             raise PrepareError(
-                f"Claude's lore for chapter {chapter.position} couldn't be read"
+                f"Claude's lore for chapter {position} couldn't be read"
                 f" (it stopped because: {why_it_stopped(raw)})."
             )
-        done = save_chapter_lore(
-            session, book.id, chapter.position, paragraphs, found, model
-        )
+        done = save_chapter_lore(session, book_id, position, paragraphs, found, model)
         say(
-            f"  chapter {chapter.position}: {done.saved} saved, {len(done.dropped)}"
+            f"  chapter {position}: {done.saved} saved, {len(done.dropped)}"
             f" dropped  (${cost:.2f} so far)"
         )
     return cost
@@ -217,6 +229,8 @@ def prepare(
             say(f"Passages: {save_passages(session, book.id)} made.")
         if "embeddings" in steps and embeddings_left(session, book):
             say(f"Embeddings: {embeddings_left(session, book)} passages.")
+            # The first time, loading the meaning model means downloading it.
+            before_a_long_wait(session)
             make_embeddings(session, book, embeddings(), say)
         if "summaries" in steps and chapters_without(session, book, ChapterSummary):
             say("Summaries:")

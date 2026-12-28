@@ -11,11 +11,15 @@ server (with the database password in .env) is the admin. Run them from backend/
     uv run python -m backend.admin list
     uv run python -m backend.admin publish-epub data/epubs/moby-dick.epub you@example.com --book moby-dick
     uv run python -m backend.admin publish-epub book.epub you@example.com --year 1924 --genre childrens-fiction
+    uv run python -m backend.admin import-files
 
 Readers normally become publishers by applying on the website, and an admin approves
 them on the /admin page. make-publisher and give-book do the same by hand.
 
 publish-epub does what uploading an EPUB on the website and publishing it does, in one go.
+
+import-files copies covers and EPUBs from the old backend/uploads/ folder into the
+database, where Shelf keeps them now. Run it once; running it again changes nothing.
 """
 
 import argparse
@@ -28,8 +32,23 @@ from sqlalchemy.orm import Session
 
 from backend import db
 from backend.catalog import ALPHABETICAL
-from backend.models import Book, User
-from backend.uploads import MAX_BYTES, create_upload, find_book_for, problems, publish
+from backend.config import BACKEND_DIR
+from backend.files import save_file
+from backend.models import Book, StoredFile, User
+from backend.uploads import (
+    EPUB_TYPE,
+    MAX_BYTES,
+    create_upload,
+    find_book_for,
+    problems,
+    publish,
+)
+
+# Where Shelf kept uploaded files before they moved into the database (stored_file).
+OLD_UPLOADS = BACKEND_DIR / "uploads"
+
+# The old folder's two parts: which files each held, and what kind they are.
+OLD_FOLDERS = {"covers": ("*.webp", "image/webp"), "epubs": ("*.epub", EPUB_TYPE)}
 
 
 class AdminError(Exception):
@@ -198,6 +217,36 @@ def publish_epub(
     return f"Published {book.title}: {chapters}, {book.word_count:,} words. Read it at /books/{book.id}/read"
 
 
+def files(count: int) -> str:
+    """1 → "1 file", 3 → "3 files"."""
+    return f"{count} file" if count == 1 else f"{count} files"
+
+
+def import_files(session: Session, folder: Path = OLD_UPLOADS) -> str:
+    """Copy the covers and EPUBs in the old uploads folder into the database.
+
+    Files already there are skipped, so it's safe to run again. The folder is left
+    as it is: delete it yourself once you've checked the covers show.
+    """
+    stored = set(session.scalars(select(StoredFile.name)))
+    copied = skipped = 0
+    for part, (pattern, media_type) in OLD_FOLDERS.items():
+        for path in sorted((folder / part).glob(pattern)):
+            if path.name in stored:
+                skipped += 1
+            else:
+                save_file(session, path.name, path.read_bytes(), media_type)
+                copied += 1
+    session.commit()
+
+    if copied == skipped == 0:
+        return f"There are no covers or EPUBs in {folder}."
+    return (
+        f"Copied {files(copied)} into the database ({files(skipped)} already there)."
+        f" Once the covers show on the site, you can delete {folder}."
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m backend.admin",
@@ -238,6 +287,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     command.add_argument("--year", type=int, help="the year it was first published")
     command.add_argument("--genre", help="a genre slug, like childrens-fiction")
+
+    command = commands.add_parser(
+        "import-files", help="copy the old uploads folder into the database"
+    )
+    command.add_argument(
+        "folder",
+        nargs="?",
+        type=Path,
+        default=OLD_UPLOADS,
+        help="the old uploads folder (normally backend/uploads)",
+    )
     return parser
 
 
@@ -262,6 +322,8 @@ def main(argv: list[str] | None = None, engine: Engine = db.engine) -> int:
                 message = publish_epub(
                     session, args.path, args.email, args.book, args.year, args.genre
                 )
+            elif args.command == "import-files":
+                message = import_files(session, args.folder)
             else:
                 message = list_publishers(session)
         except AdminError as error:

@@ -75,18 +75,12 @@ def upload_cover(
     # Check and convert the image first: if it's no good, nothing has changed.
     cover = make_cover(read_upload(file.file))
 
+    # The new cover in, the old one out, and the book pointing at the new one: all in
+    # one commit, so if anything fails, nothing has changed.
     old_url = book.cover_url
-    new_url = save_cover(book.id, cover)
-    book.cover_url = new_url
-    try:
-        session.commit()
-    except Exception:
-        # The database didn't save the new URL, so nothing points at the new file.
-        delete_cover(new_url)
-        raise
-
-    # Saved: the old file isn't needed any more.
-    delete_cover(old_url)
+    book.cover_url = save_cover(session, book.id, cover)
+    delete_cover(session, old_url)
+    session.commit()
     return to_book_read(book)
 
 
@@ -100,9 +94,7 @@ def remove_cover(
     """Remove your book's uploaded cover, so the site draws one again."""
     book = find_own_book(session, publisher, book_id)
 
-    old_url = book.cover_url
+    delete_cover(session, book.cover_url)
     book.cover_url = None
     session.commit()
-
-    delete_cover(old_url)
     return to_book_read(book)

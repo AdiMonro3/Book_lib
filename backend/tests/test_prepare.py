@@ -1,12 +1,17 @@
 """Preparing a book for the reading companion: each step, resuming, and starting over."""
 
+import time
+
 import pytest
-from fakes import FakeClaude, marker_book, markers, prepare_with_fakes
+from fakes import FakeClaude, WordEmbeddings, marker_book, markers, prepare_with_fakes
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import create_engine, func, make_url, select
+from sqlalchemy.orm import Session
 from test_reading import ALICE, give_text
 
-from backend.ai.prepare import PrepareError, estimate, work_left
+import backend.ai.__main__ as command
+from backend.ai.prepare import STEPS, PrepareError, estimate, work_left
+from backend.config import settings
 from backend.main import app
 from backend.models import AiRequest, Book, ChapterSummary, LoreChapter, Passage
 
@@ -103,3 +108,54 @@ def test_a_new_text_starts_the_companion_again(db_session, tmp_path):
     # Everything made from the old chapters went with them.
     for table in (Passage, ChapterSummary, LoreChapter):
         assert count(db_session, table, book_id=ALICE) == 0
+
+
+# Neon ends a connection that sits idle inside a transaction for 5 minutes
+# (idle_in_transaction_session_timeout), and one call to Claude, or the "Go on?" question,
+# can wait longer than that. Here the limit is a quarter of a second, and every wait is
+# longer, so a transaction left open across one fails the test.
+IDLE_LIMIT_MS = 250
+SLOW = 0.6
+
+
+def neon_like_engine():
+    return create_engine(
+        make_url(settings.db_url).set(database="shelf_test"),
+        connect_args={
+            "options": f"-c idle_in_transaction_session_timeout={IDLE_LIMIT_MS}"
+        },
+    )
+
+
+def test_a_slow_model_doesnt_hold_the_database_open(db_session, tmp_path):
+    give_text(db_session, tmp_path, ALICE, marker_book())
+    engine = neon_like_engine()
+    with Session(engine) as session:
+        prepare_with_fakes(session, ALICE, FakeClaude(wait=SLOW))
+    engine.dispose()
+    book = db_session.get(Book, ALICE)
+    db_session.refresh(book)
+    assert book.ai_status == "ready"
+    assert count(db_session, AiRequest, kind="lore") == 3
+
+
+def test_waiting_at_go_on_doesnt_hold_the_database_open(
+    db_session, tmp_path, monkeypatch
+):
+    give_text(db_session, tmp_path, ALICE, marker_book())
+    engine = neon_like_engine()
+    claude = FakeClaude()
+
+    def slow_yes(question: str) -> str:
+        time.sleep(SLOW)
+        return "y"
+
+    monkeypatch.setattr(command, "engine", engine)
+    monkeypatch.setattr(command, "chat_model", lambda job: claude)
+    monkeypatch.setattr(command, "get_embeddings", WordEmbeddings)
+    monkeypatch.setattr("builtins.input", slow_yes)
+    command.prepare_book(ALICE, list(STEPS), yes=False)
+    engine.dispose()
+    book = db_session.get(Book, ALICE)
+    db_session.refresh(book)
+    assert book.ai_status == "ready"
