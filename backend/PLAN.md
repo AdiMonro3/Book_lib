@@ -578,7 +578,7 @@ What was built:
   - `.dockerignore` and `.gcloudignore` keep out `.env*`, `node_modules`, uploads, models and tests.
   - The image is 932 MB, or 341 MB compressed.
 - **CI:** `.github/workflows/checks.yml` runs:
-  - the API: ruff and pytest against `pgvector/pgvector:0.8.7-pg17`, Neon's versions;
+  - the API: ruff and pytest against `pgvector/pgvector:0.8.7-pg18`, Neon's versions (the live Neon database is Postgres 18.7);
   - the website: oxlint and the build;
   - `docker build`.
   - The actions are pinned to checkout v7, setup-node v7 and setup-uv v10. actionlint is clean.

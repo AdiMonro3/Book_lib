@@ -51,8 +51,9 @@ It uses about 150 MB at rest, and about 350 MB once the reading companion has an
 1. Sign up at [neon.com](https://neon.com).
 2. Create a project:
    - **Name:** `shelf`
-   - **Postgres version:** 17
-   - **Region:** the one closest to the Cloud Run region you'll pick in step 4. Both sites list their cities.
+   - **Postgres version:** 18, the version GitHub's checks test against
+   - **Region:** the one closest to you. Neon has no region in India, so from India pick **AWS Asia Pacific (Singapore)**. A project can never change its region, and step 4 puts Cloud Run in the same city, because every page makes several database calls.
+   - If it offers **Neon Auth**, leave it off: Shelf has its own login. Skip the "Onboard your agent" prompt too.
 3. Click **Connect**. Turn **Connection pooling** off, and copy the connection string. It starts with `postgresql://`, which Shelf accepts as it is.
 4. In `backend/`, create a file called `.env.cloud` with this one line, no quote marks:
 
@@ -79,7 +80,7 @@ Neon puts the database to sleep after 5 quiet minutes. The first request after t
 
 `.github/workflows/checks.yml` runs on every push and every pull request. You'll find it in the repo's **Actions** tab, and as ✓ or ✗ next to each commit. It has three jobs:
 
-- **API:** ruff and pytest, against PostgreSQL 17 with pgvector 0.8.7, the same versions as Neon.
+- **API:** ruff and pytest, against PostgreSQL 18 with pgvector 0.8.7, the same versions as Neon.
 - **Website:** oxlint and the build.
 - **Docker image:** the same build Cloud Run does.
 
@@ -90,13 +91,15 @@ A public repo gets these minutes free. A private one gets 2,000 free minutes a m
 1. Open [console.cloud.google.com](https://console.cloud.google.com), and create a project called `shelf`. Note its **project ID** (like `shelf-123456`).
 2. **Billing:** link the project to a billing account with your card.
 3. **A budget alert:** open [Budgets & alerts](https://console.cloud.google.com/billing/budgets) and click **Create budget**. Scope it to the project, choose an amount (like 100 rupees or 1 dollar), and keep the alerts at 50%, 90% and 100%. Google emails you when spending reaches each one. It's an alarm, not a limit: nothing stops on its own.
-4. Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), then log in and pick the project:
+4. Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) (on a Mac: `brew install --cask gcloud-cli`, then open a new terminal), then log in and pick the project:
 
    ```sh
    gcloud init
    ```
 
-5. Choose a region near you that's in Cloud Run's free tier, like `asia-south1` (Mumbai), `europe-west1` (Belgium) or `us-central1` (Iowa). Make it the default, with your project ID and region in place of the capitals:
+   If it ends with an error about the Compute Engine API, ignore it: Shelf doesn't use Compute Engine, and `gcloud init` only wanted it for a default zone.
+
+5. Choose the Cloud Run region in the same city as your Neon database: `asia-southeast1` for Singapore, `europe-west3` for Frankfurt, `us-east4` for N. Virginia. The free allowances apply in every region, a little smaller in some. Make it the default, with your project ID and region in place of the capitals:
 
    ```sh
    gcloud config set project PROJECT_ID
@@ -106,11 +109,37 @@ A public repo gets these minutes free. A private one gets 2,000 free minutes a m
    gcloud config set run/region REGION
    ```
 
-6. Switch on the services Shelf uses:
+6. Check billing really is linked to the project. The Billing page can list your account without the project being linked:
+
+   ```sh
+   gcloud billing projects describe PROJECT_ID
+   ```
+
+   If it says `billingEnabled: false`, link your open billing account:
+
+   ```sh
+   gcloud billing projects link PROJECT_ID --billing-account=$(gcloud billing accounts list --filter=open=true --format="value(name.basename())")
+   ```
+
+7. Switch on the services Shelf uses. Right after linking billing, this can still fail with "Billing account … is not found": wait a minute and run it again.
 
    ```sh
    gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com
    ```
+
+   This also creates the project's default service account, `PROJECT_NUMBER-compute@developer.gserviceaccount.com`. Cloud Build builds the image as that account, and Cloud Run runs the site as it.
+
+8. Let that account build the image. In a project that belongs to a Google Cloud organization, it starts with no permissions at all, and the deploy would fail halfway. Find the project number, then grant the Cloud Run Builder role, with your project ID in place of `PROJECT_ID` in both commands. Run them in the same terminal window, because the second uses what the first saves:
+
+   ```sh
+   PROJECT_NUMBER=$(gcloud projects describe PROJECT_ID --format="value(projectNumber)")
+   ```
+
+   ```sh
+   gcloud projects add-iam-policy-binding PROJECT_ID --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" --role="roles/run.builder"
+   ```
+
+   It takes a couple of minutes to apply.
 
 ## 5. Secrets
 
@@ -238,7 +267,7 @@ grep '^DB_URL=' backend/.env.cloud | cut -d= -f2- | tr -d '\n' | gcloud secrets 
 
 - **The site says it couldn't reach the books:** open the service's **Logs** tab. A database error usually means the `db-url` secret is wrong. Check the URL in `.env.cloud` works with `uv run --env-file .env.cloud alembic current` from `backend/`.
 - **The deploy fails reading a secret:** step 5's `add-iam-policy-binding` is missing for that secret.
-- **The build fails with a permission error:** the build runs as the same default service account. Allow it to build for Cloud Run, then deploy again:
+- **The build fails with a permission error:** step 4.8 is missing: the build runs as the default service account, which needs the Cloud Run Builder role. Grant it, wait two minutes, then deploy again:
 
   ```sh
   gcloud projects add-iam-policy-binding PROJECT_ID --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" --role="roles/run.builder"
