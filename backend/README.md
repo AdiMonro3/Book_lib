@@ -68,7 +68,7 @@ Then open:
 - http://localhost:8000/api/books for the API
 - http://localhost:8000/docs for interactive docs, where you can try every endpoint
 
-To run it together with the website, see the [README one folder up](../README.md). To put it online, see [DEPLOY.md](../DEPLOY.md).
+To run it together with the website, see [DEVELOPING.md](../DEVELOPING.md). To put it online, see [DEPLOY.md](../DEPLOY.md).
 
 ## Endpoints
 

@@ -1,0 +1,18 @@
+# Not uploaded by gcloud run deploy --source (it uploads this folder to build the image).
+
+# Secrets: never in an image, never uploaded.
+**/.env
+**/.env.*
+
+# Things the build makes again, or only your Mac needs.
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/book_lib/dist
+backend/uploads
+backend/models
+backend/data/epubs
+backend/tests

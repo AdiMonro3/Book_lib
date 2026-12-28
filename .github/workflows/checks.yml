@@ -1,0 +1,67 @@
+# Every check, on every push and pull request, run on GitHub's computers.
+# The results show in the repo's Actions tab, and as ✓ or ✗ next to each commit.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  api:
+    name: API (ruff, pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      # Postgres with pgvector, the same versions as on Neon.
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shelf_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # For the tests only, which use the shelf_test database above. Not real secrets.
+      DB_URL: postgresql+psycopg://postgres:postgres@localhost:5432/shelf
+      JWT_SECRET: only-for-the-tests-on-github-never-a-real-secret
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.13.8"
+      - run: uv sync --locked
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run pytest
+
+  website:
+    name: Website (oxlint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/book_lib
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/book_lib/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The same build Cloud Run does. If it breaks here, it would break there.
+      - run: docker build -t shelf .
