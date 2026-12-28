@@ -1,117 +1,129 @@
 # Shelf
 
-A website for browsing classic books. You can search the library, filter it by genre and publication year, sort it, open any book's page, and create an account to save books to your own bookshelf and sort them into shelves you name yourself, like playlists. Readers can apply to become publishers, and once an admin approves them, upload a real cover for each book they publish. Books with their text can be read in the reading room, where a **reading companion** recaps the story, answers questions and maps the people and places, using only what you've read so far.
+**An online library of classic books, with a reading room and an AI reading companion that never spoils the story.**
 
-It comes in two parts that run side by side:
+**Try it live:** https://shelf-600701817549.asia-southeast1.run.app
 
-| Folder | What it is | Built with |
-|---|---|---|
-| [`backend/`](backend/) | The API: books, genres, accounts, bookshelves, covers, books' text and the reading companion, stored in PostgreSQL | FastAPI, SQLAlchemy, Alembic, Pillow, pgvector, LangChain with Claude |
-| [`frontend/book_lib/`](frontend/book_lib/) | The website you open in the browser | React, Vite, Tailwind CSS, React Router, d3-force |
+On Shelf you can browse a library of books, save them to shelves of your own, and read them in the browser. While you read, an AI companion can tell you where you left off, answer questions about the story, and draw a map of the characters and places. It does all of this using **only the pages you've already read**, so it never gives away what happens next.
 
-## What you need
+## Features
 
-- [Node.js](https://nodejs.org/) 20.19 or newer (22 is fine)
-- Python 3.13 and [uv](https://docs.astral.sh/uv/)
-- PostgreSQL 15 or newer, running on `localhost:5432`, with pgvector (see [backend/README.md](backend/README.md#set-up))
-- For the reading companion only: an Anthropic API key
+### Browse the library
+- Search by title or author, filter by genre and by publication year, and sort by title, author or year.
+- Every book has its own page. A book without a real cover gets a drawn one.
 
-## Set up (once)
+### Your bookshelf
+- Make an account and save books to your bookshelf.
+- Sort them into shelves you name yourself, like playlists. A book can be on several shelves at once.
+- Find a shelf instantly with the search in the sidebar, and pick up a book where you left it with **Continue reading**.
 
-1. Set up the backend: create the databases, fill in `.env`, build the tables and load the books. The steps are in [backend/README.md](backend/README.md#set-up).
+### The reading room
+- Read whole books in the browser, chapter by chapter. Their text comes from real EPUB files.
+- Choose a page colour (Paper, Sepia or Night) and one of seven text sizes.
+- Shelf remembers your place down to the paragraph. When you're logged in, it's saved to your account, so it follows you to any device. When you're not, it's saved in your browser.
+- Save bookmarks to come back to.
 
-2. Install the website's packages:
+### Publishers and admins
+- Readers can apply to become publishers and choose the books they want to look after. An admin approves or rejects each application.
+- Publishers upload a cover for each of their books. Shelf crops it to the right shape and makes it smaller for the web.
+- Publishers upload books as EPUB files. Shelf checks the file, splits it into chapters, and cleans up its formatting. A review page lets them choose which chapters to keep, and an admin publishes the book.
 
-   ```sh
-   cd frontend/book_lib
-   ```
+## The AI reading companion
 
-   ```sh
-   npm install
-   ```
+The companion is Shelf's main feature. Press **Companion** in the reading room and you get three tools:
 
-## Run it
-
-Start both servers, each in its own terminal window.
-
-**Terminal 1: the API**, on port 8000:
-
-```sh
-cd backend
-```
-
-```sh
-uv run fastapi dev src/backend/main.py
-```
-
-**Terminal 2: the website**, on port 5173:
-
-```sh
-cd frontend/book_lib
-```
-
-```sh
-npm run dev
-```
-
-Then open http://localhost:5173.
-
-Both commands reload by themselves when you save a file. Stop either one with Ctrl+C.
-
-## How the two talk
-
-The browser only ever talks to the website, on `localhost:5173`. Whenever the page asks for something under `/api/...`, Vite passes the request on to the API on port 8000 (see `server.proxy` in [vite.config.js](frontend/book_lib/vite.config.js)). To the browser, everything comes from one address. That means there's no CORS to set up, and the login cookie is sent with every request.
-
-```
-browser ──► localhost:5173 (Vite) ──/api/...──► localhost:8000 (FastAPI) ──► PostgreSQL
-```
-
-The books, genres and bookshelves live only in the database. The website asks for them each time a page needs them:
-
-| Page | Asks for |
+| Tool | What it does |
 |---|---|
-| Every page | `GET /api/auth/me`, once when the site opens, to know who's logged in |
-| Every page, when logged in | `GET /api/me/shelf` and `GET /api/me/shelves`, once after logging in, for the Save buttons, the shelves and the bookshelf |
-| Home | `GET /api/books` and `GET /api/genres` for the "Find your next good read" row, and (logged in) `GET /api/me/reading` for "Continue reading" |
-| Library | `GET /api/books?…` with the search, filters and sort, and `GET /api/genres` for the sidebar |
-| A book (`/books/moby-dick`) | `GET /api/books/moby-dick` and `GET /api/genres`, and for a book with text, `GET /api/books/moby-dick/chapters` (the contents) and (logged in) your place and bookmarks. Save and Remove send `PUT` and `DELETE /api/me/shelf/moby-dick` |
-| Reading room (`/books/moby-dick/read/3`) | `GET /api/books/moby-dick/chapters` and `…/chapters/3`. Logged in, your place goes to `PUT /api/me/reading/moby-dick` as you read, and Save bookmark sends `POST /api/me/bookmarks`. Logged out, your place stays in the browser. `/books/moby-dick/read` opens where you stopped |
-| Add to a shelf (`/books/moby-dick/shelves`) | `GET /api/books/moby-dick`. Add and Remove send `PUT` and `DELETE /api/me/shelves/{id}/books/moby-dick` |
-| My bookshelf (`/bookshelf`, `/bookshelf?shelf=3`) | The saved books and shelves it already has, `GET /api/genres`, and `GET /api/me/reading` for "Continue reading". New shelf, Rename and Delete shelf send `POST`, `PATCH` and `DELETE /api/me/shelves/…` |
-| Publisher (`/publisher`), for a reader | `GET /api/me/publisher-application` and `GET /api/me/publisher-application/books`. Send application and Withdraw send `POST` and `DELETE /api/me/publisher-application` |
-| Publisher (`/publisher`), for a publisher | `GET /api/publisher/books` and `GET /api/uploads`. Save cover and Remove cover send `PUT` and `DELETE /api/publisher/books/moby-dick/cover` |
-| Admin (`/admin`, for admins) | `GET /api/admin/uploads`, `GET /api/uploads` and `GET /api/admin/applications`. Approve and Reject send `POST /api/admin/applications/{id}/approve` and `…/reject` |
-| Upload a book (`/uploads/new`, publishers and admins) | `POST /api/uploads` with the EPUB, then opens its review page |
-| Review an upload (`/uploads/7`) | `GET /api/uploads/7`, and `…/chapters/{n}` for each Preview. Save sends `PATCH /api/uploads/7`; Send for review `POST /api/uploads/7/submit`; Publish and Reject (admins) `POST /api/admin/uploads/7/publish` and `…/reject`; Discard `DELETE /api/uploads/7` |
-| Log in, Join | `POST /api/auth/login`, `POST /api/auth/register` |
+| **Where was I?** | A short recap of the story so far, ending with "You stopped at: …". If you come back to a book after 3 days or more, Shelf offers you one. |
+| **Ask** | Ask anything, like "Who is Desi again?" The answer appears word by word, with links that jump to the paragraphs it came from. |
+| **People & places** | A drawn map of the characters, places and groups, with lines showing how they're connected. Tap one to see everything you've learned about them so far. |
 
-Uploaded covers load from `/api/covers/…`, wherever a book appears. Books without one get a drawn cover. How readers become publishers, and how to make yourself the first admin, is in [Becoming a publisher](backend/README.md#becoming-a-publisher). How books get their text from EPUBs is in [Books from EPUBs](backend/README.md#books-from-epubs).
+### No spoilers, by design
 
-If the API isn't running, the website still opens: the library, the book pages and the home page's book row say they couldn't reach the books, and the navbar shows you as logged out. Start the API, reload, and everything comes back.
+Every piece of the book the AI is allowed to use carries its place in the book: a chapter and a paragraph. That includes each passage of text, each chapter summary, and each fact about a character. Your place is the last paragraph you've finished reading on the screen. **Anything after your place is removed before the AI sees it.** On top of that:
 
-## Checks
+- **The current chapter's summary is never used**, because it describes the whole chapter, including the part you haven't read. The AI gets the chapter's actual text, up to your place, instead.
+- **Characters appear under the name they're introduced with.** If someone turns out to be someone else, that link only shows up once you've read the reveal. A character you haven't met yet isn't on the map at all. Even asking for them directly gets "not found".
+- **Claude may already know famous books** from its training. So its instructions forbid using anything except the text it's given. Every fact on the lore map must also quote the book, and Shelf's code checks that the quote really is in the paragraph it names. Facts that fail the check are thrown away.
+- **The book's text is treated as quoted material, never as instructions.** So words hidden in an uploaded book can't take control of the AI. This kind of attack is called prompt injection.
 
-From `frontend/book_lib`:
+### How it works
 
-```sh
-npm run lint
+**1. Preparing a book (once per book).** An admin runs this once for each book. After that, every reader can use the companion on it.
+
+| Step | What it makes | Cost |
+|---|---|---|
+| Passages | Cuts each chapter into passages of about 200 words, always at the end of a paragraph | Free |
+| Embeddings | Turns each passage into a list of 384 numbers that capture its meaning, so passages can be found by meaning as well as by wording. This uses a small model (`bge-small-en-v1.5`) that runs on Shelf's own server | Free |
+| Summaries | One Claude call per chapter: a summary, a one-line version and the key events | Paid |
+| Lore | Claude reads the chapters in order. For each one, it gets the list of characters found so far, and returns new characters, new names, facts and connections. Each comes with its paragraph number and a quote | Paid |
+
+For example, preparing *Gone Girl* (71 chapters) cost about $0.30 with Claude Haiku 5.5.
+
+**2. Answering a question.** This is hybrid **retrieval-augmented generation (RAG)**: Shelf first finds the right passages, then gives only those to Claude.
+
+```
+your question
+   ├─► keyword search  (PostgreSQL full-text search)
+   └─► meaning search  (pgvector: the closest embeddings)
+          │
+          ▼
+   both lists cut off at your place, then merged into one ranking
+   (Reciprocal Rank Fusion), and the best 8 passages kept
+          │
+          ▼
+   Claude gets: those 8 passages + the page you're on + facts about anyone you named
+          │
+          ▼
+   the answer, sent to your screen as it's written, with numbered links back to the book
 ```
 
-```sh
-npm run build
+Keyword search finds exact names and phrases. Meaning search finds passages that say the same thing in other words. Using both gives better results than either one alone.
+
+**3. Where was I?** Claude gets the summaries of the 3 chapters before yours in full, one line for each chapter before those, and the text of your current chapter up to your place.
+
+### Keeping the cost under control
+- Each reader can make 30 AI requests a day. The number is a setting.
+- A recap is saved for the place it was made, so asking again at the same spot is free.
+- The People & places map costs nothing to open, because it reads the lore saved when the book was prepared.
+- Every call to Claude is logged with the tokens it used, and one command adds up what everything has cost.
+- The Claude model is a single setting, so you can switch between Opus, Sonnet and Haiku to trade quality against cost.
+
+## How it's built
+
+| Part | Built with |
+|---|---|
+| Website | React 19, Vite, Tailwind CSS, React Router, d3-force (the lore map) |
+| API | Python 3.13, FastAPI, SQLAlchemy 2, Alembic, Pydantic |
+| Database | PostgreSQL, with pgvector for meaning search and built-in full-text search for keywords |
+| AI | Claude through LangChain, and fastembed for the embeddings |
+| Hosting | Google Cloud Run and Neon |
+| Checks | 310 automated tests (pytest), ruff, oxlint, and GitHub Actions on every push |
+
+Online, the whole of Shelf runs in **one container**. The API also serves the built website, so both share one address:
+
+```
+browser ──https──► Google Cloud Run: one container ──► Neon: PostgreSQL + pgvector
+                   (FastAPI: the API, plus the     ──► Claude API (the companion)
+                    built React website)
 ```
 
-From `backend` (the tests use their own `shelf_test` database):
+Uploaded covers and books are kept in the database rather than on the server's disk, so they survive restarts.
 
-```sh
-uv run pytest
-```
+**Security:**
+- Passwords are stored as Argon2 hashes.
+- Logins use a cookie that the page's JavaScript can't read.
+- After 5 wrong passwords, logging in to that account is paused for 15 minutes.
+- Uploads over 25 MB are refused.
+- Uploaded EPUBs are checked and cleaned before anything from them is shown.
 
-```sh
-uv run ruff check
-```
+## Project layout
 
-## Plans
-
-- [backend/PLAN.md](backend/PLAN.md): the API, accounts, and connecting the website, step by step
-- [frontend/PLAN.md](frontend/PLAN.md): the website's design and pages
+| Folder or file | What's in it |
+|---|---|
+| [`backend/`](backend/) | The API, the AI companion (`src/backend/ai/`), the database migrations and the tests. Its [README](backend/README.md) lists every endpoint and admin command |
+| [`frontend/book_lib/`](frontend/book_lib/) | The website. See [its README](frontend/book_lib/README.md) |
+| [`Dockerfile`](Dockerfile) | Builds the website and the API into one container |
+| [`DEVELOPING.md`](DEVELOPING.md) | How to run Shelf on your own computer |
+| [`DEPLOY.md`](DEPLOY.md) | How to put it online with Neon and Google Cloud Run |
+| [`backend/PLAN.md`](backend/PLAN.md), [`frontend/PLAN.md`](frontend/PLAN.md) | How Shelf was planned and built, phase by phase |

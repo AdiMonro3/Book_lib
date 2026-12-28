@@ -2,7 +2,7 @@
 
 The website for **Shelf**, a place to browse and read classic books. It's a React app built with Vite. Everything it shows (books, genres, accounts, bookshelves, covers, a book's text, the reading companion) comes from the Shelf API in [`backend/`](../../backend/). This folder holds only the pages.
 
-For the whole project, and how to run the API and the website together, see the [main README](../../README.md).
+What Shelf is and what it does is in the [main README](../../README.md). How to run the API and the website together is in [DEVELOPING.md](../../DEVELOPING.md).
 
 ## What you need
 
@@ -74,7 +74,9 @@ The browser only talks to the website on port 5173. Any request under `/api/...`
 - [AuthProvider](src/auth/AuthProvider.jsx) asks `GET /api/auth/me` once, when the site opens, to learn who's logged in. The login cookie is `httpOnly`, so the page itself can't read it.
 - [ShelfProvider](src/shelf/ShelfProvider.jsx) keeps your saved books and shelves, so every Save button knows its state.
 
-The main README lists [which page asks for what](../../README.md#how-the-two-talk).
+DEVELOPING.md lists [which page asks for what](../../DEVELOPING.md#how-the-two-talk).
+
+Online there's no Vite: `npm run build` makes `dist/`, and the API serves it at the same address as `/api` ([backend/src/backend/website.py](../../backend/src/backend/website.py)). The pages call the same `/api/...` paths, so nothing in `src/` changes. See [DEPLOY.md](../../DEPLOY.md).
 
 ### Kept in the browser
 

@@ -1,0 +1,18 @@
+# Kept out of the Docker image, and out of what's sent to Docker to build it.
+
+# Secrets: never in an image, never uploaded.
+**/.env
+**/.env.*
+
+# Things the build makes again, or only your Mac needs.
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/book_lib/dist
+backend/uploads
+backend/models
+backend/data/epubs
+backend/tests
