@@ -3,7 +3,7 @@
     upload ──► read it (epub.py) ──► a draft ──► corrected by hand ──► published
                                        │          (year, genre,           │
                                        │           which chapters)        ▼
-                                       └── the file in uploads/epubs/   a new book, or new
+                                       └── the file, in stored_file    a new book, or new
                                                                          text for an old one
 
 Shared by the uploader's endpoints (routers/uploads.py), the admin's
@@ -25,9 +25,9 @@ from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
 from backend.applications import brief
-from backend.config import settings
 from backend.covers import delete_cover, make_cover, save_cover
 from backend.epub import EpubError, read_epub
+from backend.files import delete_file, save_file
 from backend.models import Book, Chapter, EpubUpload, Genre, User
 from backend.schemas import (
     RequestedBook,
@@ -39,6 +39,9 @@ from backend.schemas import (
 
 # The biggest EPUB we accept. Most are under 2 MB; illustrated ones can be 20.
 MAX_BYTES = 25 * 1024 * 1024
+
+# What an EPUB is, as a Content-Type.
+EPUB_TYPE = "application/epub+zip"
 
 # What each status allows. Uploaders change their own drafts, and rejected uploads to
 # send again. Admins may also correct one that's waiting for them.
@@ -76,11 +79,6 @@ YEAR_IN_TEXT = re.compile(
     r"\b(?:published|written|appeared|serialized|serialised|released)\b[^.]{0,60}?\b(1\d{3})\b",
     re.IGNORECASE,
 )
-
-
-def epubs_dir() -> Path:
-    """The folder that keeps the uploaded EPUB files: uploads/epubs/."""
-    return settings.uploads_dir / "epubs"
 
 
 def read_upload(file) -> bytes:
@@ -211,7 +209,7 @@ def create_upload(
     cover_url = None
     if ebook.cover:
         try:
-            cover_url = save_cover("upload", make_cover(ebook.cover))
+            cover_url = save_cover(session, "upload", make_cover(ebook.cover))
         except HTTPException:
             warnings.append(
                 "The EPUB’s cover image couldn’t be used, so Shelf will draw one."
@@ -252,28 +250,19 @@ def create_upload(
         cover_url=cover_url,
     )
 
-    path = epubs_dir() / upload.file_name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    # The upload, its EPUB and its cover, all in one commit.
+    save_file(session, upload.file_name, data, EPUB_TYPE)
     session.add(upload)
-    try:
-        session.commit()
-    except Exception:
-        # Not saved, so nothing points at the files: delete them again.
-        path.unlink(missing_ok=True)
-        delete_cover(cover_url)
-        raise
+    session.commit()
     return upload
 
 
 def discard(session: Session, upload: EpubUpload) -> None:
     """Delete a draft or rejected upload, with its file and cover."""
-    file = epubs_dir() / Path(upload.file_name).name
-    cover_url = upload.cover_url
+    delete_file(session, upload.file_name)
+    delete_cover(session, upload.cover_url)
     session.delete(upload)
     session.commit()
-    file.unlink(missing_ok=True)
-    delete_cover(cover_url)
 
 
 # ---- Checking it's ready ----
@@ -429,11 +418,11 @@ def publish(session: Session, upload: EpubUpload, admin: User) -> Book:
     upload.reason = None
     upload.decided_at = func.now()
     upload.decided_by_id = admin.id
-    session.commit()
-
+    # Covers nothing uses any more go in the same commit.
     for url in (old_cover, unused_cover):
         if url and url != book.cover_url:
-            delete_cover(url)
+            delete_cover(session, url)
+    session.commit()
     return book
 
 

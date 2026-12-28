@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, HTTPException, Path, Response
 
-from backend.covers import FILE_NAME, covers_dir
+from backend.covers import FILE_NAME
+from backend.db import SessionDep
+from backend.files import find_file
 from backend.schemas import ErrorMessage
 
 router = APIRouter(prefix="/api/covers", tags=["covers"])
@@ -15,7 +16,7 @@ KEEP_FOR_A_YEAR = "public, max-age=31536000, immutable"
 
 @router.get(
     "/{filename}",
-    response_class=FileResponse,
+    response_class=Response,
     responses={
         200: {"content": {"image/webp": {}}, "description": "The cover image"},
         404: {"model": ErrorMessage, "description": "No cover has this name"},
@@ -31,12 +32,15 @@ def get_cover(
             },
         ),
     ],
-) -> FileResponse:
+    session: SessionDep,
+) -> Response:
     """An uploaded cover image. Each book's `coverUrl` points here."""
-    # Only names our own uploads have, so "../.env" or "x/y" can never reach a file.
-    path = covers_dir() / filename
-    if not FILE_NAME.fullmatch(filename) or not path.is_file():
+    # Only names our covers have, so no other kind of stored file (like an EPUB) is served.
+    file = find_file(session, filename) if FILE_NAME.fullmatch(filename) else None
+    if file is None:
         raise HTTPException(status_code=404, detail="Cover not found")
-    return FileResponse(
-        path, media_type="image/webp", headers={"Cache-Control": KEEP_FOR_A_YEAR}
+    return Response(
+        file.data,
+        media_type=file.media_type,
+        headers={"Cache-Control": KEEP_FOR_A_YEAR},
     )

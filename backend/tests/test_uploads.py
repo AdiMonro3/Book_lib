@@ -16,10 +16,8 @@ from backend.admin import (
     make_publisher,
     publish_epub,
 )
-from backend.covers import covers_dir
 from backend.main import app
-from backend.models import Book, Chapter, EpubUpload
-from backend.uploads import epubs_dir
+from backend.models import Book, Chapter, EpubUpload, StoredFile
 
 # Publishing adds books and chapters, so each test puts the library back afterwards.
 pytestmark = pytest.mark.usefixtures("books_back_as_they_were")
@@ -178,12 +176,13 @@ def test_an_upload_becomes_a_draft(db_session):
     assert created["problems"] == []
     assert created["uploader"]["email"] == "house.draft@example.com"
 
-    # The cover is already a Shelf cover, and the file is kept.
+    # The cover is already a Shelf cover, and the EPUB itself is kept, in the database.
     cover = browser.get(created["coverUrl"])
     assert cover.status_code == 200
     assert Image.open(io.BytesIO(cover.content)).size == (390, 490)
     saved = db_session.get(EpubUpload, created["id"])
-    assert (epubs_dir() / saved.file_name).read_bytes() == data
+    kept = db_session.get(StoredFile, saved.file_name)
+    assert (kept.data, kept.media_type) == (data, "application/epub+zip")
     assert saved.original_name == "book.epub"
 
     preview = browser.get(f"{UPLOADS}/{created['id']}/chapters/2")
@@ -426,9 +425,8 @@ def test_discarding_a_draft_deletes_its_files(db_session):
     house = publisher(db_session, "house.discard@example.com")
     created = draft(house, tiny_book(cover=cover_image()))
     saved = db_session.get(EpubUpload, created["id"])
-    epub_file = epubs_dir() / saved.file_name
-    cover_file = covers_dir() / created["coverUrl"].rsplit("/", 1)[1]
-    assert epub_file.exists() and cover_file.exists()
+    names = [saved.file_name, created["coverUrl"].rsplit("/", 1)[1]]
+    assert all(db_session.get(StoredFile, name) for name in names)
 
     assert (
         publisher(db_session, "house.notmine@example.com")
@@ -437,8 +435,8 @@ def test_discarding_a_draft_deletes_its_files(db_session):
         == 404
     )
     assert house.delete(f"{UPLOADS}/{created['id']}").status_code == 204
-    assert not epub_file.exists()
-    assert not cover_file.exists()
+    db_session.expire_all()
+    assert not any(db_session.get(StoredFile, name) for name in names)
     assert house.get(f"{UPLOADS}/{created['id']}").status_code == 404
 
 

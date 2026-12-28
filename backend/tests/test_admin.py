@@ -5,6 +5,7 @@ import pytest
 from backend.admin import (
     AdminError,
     give_book,
+    import_files,
     list_publishers,
     main,
     make_admin,
@@ -13,7 +14,7 @@ from backend.admin import (
     remove_admin,
     take_book,
 )
-from backend.models import Book, User
+from backend.models import Book, StoredFile, User
 
 # These tests give books to publishers, so each one puts the books back afterwards.
 pytestmark = pytest.mark.usefixtures("books_back_as_they_were")
@@ -185,3 +186,37 @@ def test_running_the_command(db_session, capsys):
     # A mistake: the message goes to stderr, and the exit code is 1.
     assert main(["give-book", "no-such-book", "command@admin.test"], engine=engine) == 1
     assert "No book has the id no-such-book" in capsys.readouterr().err
+
+
+def test_import_files_copies_the_old_uploads_folder_once(db_session, tmp_path):
+    (tmp_path / "covers").mkdir()
+    (tmp_path / "epubs").mkdir()
+    (tmp_path / "covers" / "emma-0123abcd.webp").write_bytes(b"a cover")
+    (tmp_path / "epubs" / "0123456789abcdef0123456789abcdef.epub").write_bytes(
+        b"a book"
+    )
+    # Anything else in the folder isn't ours, so it's left alone.
+    (tmp_path / "covers" / "notes.txt").write_text("not a cover")
+
+    message = import_files(db_session, tmp_path)
+    assert message.startswith(
+        "Copied 2 files into the database (0 files already there)."
+    )
+
+    cover = db_session.get(StoredFile, "emma-0123abcd.webp")
+    assert (cover.data, cover.media_type) == (b"a cover", "image/webp")
+    epub = db_session.get(StoredFile, "0123456789abcdef0123456789abcdef.epub")
+    assert (epub.data, epub.media_type) == (b"a book", "application/epub+zip")
+    assert db_session.get(StoredFile, "notes.txt") is None
+
+    # Again: everything is there already, so nothing changes.
+    again = import_files(db_session, tmp_path)
+    assert again.startswith("Copied 0 files into the database (2 files already there).")
+
+
+def test_import_files_with_no_old_folder(db_session, tmp_path):
+    missing = tmp_path / "uploads"
+    assert (
+        import_files(db_session, missing)
+        == f"There are no covers or EPUBs in {missing}."
+    )

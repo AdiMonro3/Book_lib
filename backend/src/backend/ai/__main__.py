@@ -25,7 +25,14 @@ from backend.ai.llm import (
     why_it_stopped,
 )
 from backend.ai.passages import save_passages
-from backend.ai.prepare import STEPS, PrepareError, estimate, prepare, work_left
+from backend.ai.prepare import (
+    STEPS,
+    PrepareError,
+    before_a_long_wait,
+    estimate,
+    prepare,
+    work_left,
+)
 from backend.ai.search import KeywordRetriever, MeaningRetriever, PassageRetriever
 from backend.ai.usage import cost_report
 from backend.config import settings
@@ -144,6 +151,8 @@ def prepare_book(book_id: str, steps: list[str], yes: bool) -> None:
         )
         dollars = estimate(session, book, steps, settings.ai_model)
         if dollars and not yes:
+            # Nobody knows how long the answer takes, so nothing stays open meanwhile.
+            before_a_long_wait(session)
             answer = input(
                 f"The calls to {settings.ai_model} will cost about ${dollars:.2f}."
                 " Go on? [y/N] "

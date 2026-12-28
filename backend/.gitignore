@@ -1,12 +1,14 @@
-#Secrets:
+#Secrets: .env, and others like .env.cloud (but not the example)
 .env
+.env.*
+!.env.example
 
 # Python's caches
 __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Covers that publishers uploaded: they live on the server, not in git
+# Where covers and EPUBs were kept before they moved into the database (import-files)
 uploads/
 
 # EPUBs downloaded to try the reader on: they don't belong in git

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from backend.ai.embeddings import get_embeddings
 from backend.config import BACKEND_DIR, settings
 from backend.db import get_session
+from backend.limits import ACCOUNT_TRIES, ADDRESS_TRIES
 from backend.main import app
 from backend.models import Book, EpubUpload
 from backend.seed import load_json, seed
@@ -52,10 +53,11 @@ def fresh_test_database(alembic_config):
     seed(test_engine)
 
 
-@pytest.fixture(scope="session", autouse=True)
-def uploads_in_a_temporary_folder(tmp_path_factory):
-    """Covers uploaded by the tests go to a temporary folder, never to backend/uploads/."""
-    settings.uploads_dir = tmp_path_factory.mktemp("uploads")
+@pytest.fixture(autouse=True)
+def login_limits_start_empty():
+    """Every test starts with no wrong passwords counted, wherever the last test left them."""
+    ACCOUNT_TRIES.reset()
+    ADDRESS_TRIES.reset()
 
 
 @pytest.fixture

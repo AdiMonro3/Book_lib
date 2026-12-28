@@ -2,6 +2,7 @@
 nothing."""
 
 import re
+import time
 import zlib
 from math import sqrt
 from typing import Any
@@ -45,13 +46,15 @@ class FakeClaude(BaseChatModel):
 
     A reply is the answer's text; or, for structured output, the object to send back (or a
     function that makes one from the prompt's text). refuse=True stops with a refusal, and
-    error=SomeError(...) raises it instead of answering.
+    error=SomeError(...) raises it instead of answering. wait=seconds makes each answer
+    take that long, like a real call.
     """
 
     replies: list[Any] = Field(default_factory=list)
     refuse: bool = False
     # An error to raise instead of answering, like the API's when there's no credit.
     error: Exception | None = None
+    wait: float = 0.0
     prompts: list[str] = Field(default_factory=list)
 
     @property
@@ -63,6 +66,7 @@ class FakeClaude(BaseChatModel):
     ) -> Any:
         prompt = "\n\n".join(str(message.content) for message in messages)
         self.prompts.append(prompt)
+        time.sleep(self.wait)
         reply = self.replies.pop(0) if self.replies else default
         return reply(prompt) if callable(reply) else reply
 

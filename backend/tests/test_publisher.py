@@ -9,9 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from backend.admin import give_book, make_publisher, make_reader
-from backend.covers import MAX_BYTES, covers_dir
+from backend.covers import MAX_BYTES, save_cover
 from backend.main import app
-from backend.models import Book, User
+from backend.models import Book, StoredFile, User
 from backend.seed import seed
 
 # Every test here changes covers or publishers, so each one puts the books back afterwards.
@@ -143,6 +143,23 @@ def test_uploading_a_cover(db_session):
     assert cover.size == (390, 490)
 
 
+def test_covers_are_kept_in_the_database(db_session):
+    browser = publisher_of(db_session, "kept@example.com", "moby-dick")
+    url = upload(browser, "moby-dick", image()).json()["coverUrl"]
+
+    # One row in stored_file, named like the URL, holding exactly what's served.
+    stored = db_session.get(StoredFile, url.removeprefix("/api/covers/"))
+    assert stored.media_type == "image/webp"
+    assert stored.data == browser.get(url).content
+
+
+def test_a_cover_is_only_kept_once_it_is_committed(db_session):
+    url = save_cover(db_session, "moby-dick", b"pretend this is a picture")
+    # Something went wrong before the commit, so everything since the last one is undone.
+    db_session.rollback()
+    assert TestClient(app).get(url).status_code == 404
+
+
 @pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
 def test_jpeg_png_and_webp_are_all_accepted(db_session, fmt):
     browser = publisher_of(db_session, f"{fmt.lower()}.house@example.com", "jane-eyre")
@@ -193,9 +210,9 @@ def test_uploading_again_replaces_the_old_cover(db_session):
     # A new name, so browsers that kept the first cover fetch the new one.
     assert second != first
     assert browser.get(second).status_code == 200
-    # The old file is deleted.
+    # The old one is deleted.
     assert browser.get(first).status_code == 404
-    assert not (covers_dir() / first.removeprefix("/api/covers/")).exists()
+    assert db_session.get(StoredFile, first.removeprefix("/api/covers/")) is None
 
 
 def test_removing_a_cover_brings_back_the_drawn_one(db_session):
@@ -206,8 +223,9 @@ def test_removing_a_cover_brings_back_the_drawn_one(db_session):
     assert response.status_code == 200
     assert response.json()["coverUrl"] is None
     assert browser.get("/api/books/jane-eyre").json()["coverUrl"] is None
-    # The file is gone too.
+    # The image is gone too.
     assert browser.get(url).status_code == 404
+    assert db_session.get(StoredFile, url.removeprefix("/api/covers/")) is None
 
 
 @pytest.mark.parametrize(

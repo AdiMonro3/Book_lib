@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 
+from backend.config import settings
+from backend.limits import RequestSizeLimit, SafetyHeaders
 from backend.routers import (
     applications,
     auth,
@@ -18,6 +20,7 @@ from backend.routers import (
     upload_review,
     uploads,
 )
+from backend.website import website_router
 
 DESCRIPTION = """
 The API behind the **Shelf** website: search, filter and sort classic books,
@@ -98,3 +101,13 @@ app.include_router(reading.router)
 app.include_router(bookmarks.router)
 app.include_router(companion.router)
 app.include_router(lore.router)
+
+# Every request passes through these first: too-big ones are refused before they're
+# read, and every answer gets the safety headers.
+app.add_middleware(RequestSizeLimit)
+app.add_middleware(SafetyHeaders)
+
+# Online, the API serves the website too (website.py). It's added last, so every
+# /api address above is matched first.
+if settings.site_dir:
+    app.include_router(website_router(settings.site_dir))

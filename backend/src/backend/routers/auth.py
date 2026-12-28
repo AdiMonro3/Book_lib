@@ -1,9 +1,12 @@
-from fastapi import APIRouter, HTTPException, Response
+import logging
+
+from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from backend.config import settings
 from backend.db import SessionDep
+from backend.limits import ACCOUNT_TRIES, ADDRESS_TRIES, client_ip
 from backend.models import User
 from backend.schemas import ErrorMessage, LogIn, SignUp, UserRead
 from backend.security import (
@@ -19,7 +22,12 @@ from backend.security import (
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # One message for both mistakes, so login never reveals which emails have accounts.
+logger = logging.getLogger(__name__)
+
 WRONG_LOGIN = "Wrong email or password."
+
+# The login limit's answer. {minutes} is how long until they may try again.
+TOO_MANY_TRIES = "Too many wrong passwords. Wait {minutes} and try again."
 
 
 def to_user_read(user: User) -> UserRead:
@@ -72,22 +80,52 @@ def register(sign_up: SignUp, response: Response, session: SessionDep) -> UserRe
     return to_user_read(user)
 
 
+def minutes(seconds: int) -> str:
+    """90 → "2 minutes", 30 → "1 minute"."""
+    count = max(1, -(-seconds // 60))
+    return "1 minute" if count == 1 else f"{count} minutes"
+
+
 @router.post(
     "/login",
-    responses={401: {"model": ErrorMessage, "description": "Wrong email or password"}},
+    responses={
+        401: {"model": ErrorMessage, "description": "Wrong email or password"},
+        429: {"model": ErrorMessage, "description": "Too many wrong passwords"},
+    },
 )
-def login(log_in: LogIn, response: Response, session: SessionDep) -> UserRead:
-    """Log in with email and password. The browser gets a cookie that lasts 7 days."""
+def login(
+    log_in: LogIn, request: Request, response: Response, session: SessionDep
+) -> UserRead:
+    """Log in with email and password. The browser gets a cookie that lasts 7 days.
+
+    After 5 wrong passwords for one account from one address (or 50 from one address)
+    in 15 minutes, it answers 429 until the oldest of them is 15 minutes old.
+    """
+    address = client_ip(request)
+    tries = [(ACCOUNT_TRIES, f"{address} {log_in.email}"), (ADDRESS_TRIES, address)]
+
+    # Checked before the password, so guessing fast doesn't even cost us a hash.
+    wait = max(limiter.seconds_to_wait(key) for limiter, key in tries)
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail=TOO_MANY_TRIES.format(minutes=minutes(wait)),
+            headers={"Retry-After": str(wait)},
+        )
 
     user = session.scalar(select(User).where(User.email == log_in.email))
     if user is None:
         # No such account. Check the password anyway, against a hash nobody has,
         # so this answer takes as long as a wrong password and gives nothing away.
         verify_password(log_in.password, DUMMY_HASH)
-        raise HTTPException(status_code=401, detail=WRONG_LOGIN)
-    if not verify_password(log_in.password, user.password_hash):
+    if user is None or not verify_password(log_in.password, user.password_hash):
+        for limiter, key in tries:
+            limiter.failed(key)
+        # Shows in the server's log, so you can check the address is the visitor's.
+        logger.warning("A wrong password from %s", address)
         raise HTTPException(status_code=401, detail=WRONG_LOGIN)
 
+    ACCOUNT_TRIES.forget(tries[0][1])
     set_session_cookie(response, user)
     return to_user_read(user)
 

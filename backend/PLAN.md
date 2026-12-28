@@ -540,12 +540,110 @@ All need login. Errors: **409** if the book isn't ready, **429** past the daily 
   - the tokens are written down;
   - structured output works with `effort`.
 
+## Phase 9: Deploy (lessons D1–D10)
+Goal: Shelf on the internet at one https address, with the website and the API together, the books in a cloud database, and checks that run on every push.
+
+**Status:** planned 2026-12-20, taught lesson by lesson. The user chose:
+- **Google Cloud Run** for the app;
+- **Neon** for the database.
+
+Cloud Run needs a Google Cloud billing account with a card on file. The user has no card yet, so Part 1 (D1–D7) is done first: it is free and needs no card. Part 2 (D8–D10) waits for the card.
+
+**Built 2026-12-21.** The D1 lesson was sent, and then the user asked for the whole phase. D1–D7 were built and tested in a scratch copy, then copied in. The real `shelf` database is at `49f855c01cdd`, and `import-files` moved its one cover and one EPUB in.
+
+Part 2 needs the user's own accounts, so it's written as steps for them to run in [DEPLOY.md](../DEPLOY.md):
+- Neon (no card);
+- Google Cloud (card): budget, secrets, `gcloud run deploy`, the image clean-up policy (`cloud/cleanup-policy.json`), continuous deployment.
+
+None of Part 2 has been run yet.
+
+What was built:
+- **Files in the database:** `stored_file` (name, media_type, `bytea` data) and `files.py` (`save_file`, `find_file`, `delete_file`, none of which commit). Covers and EPUBs go in the same commit as their rows, so `upload_cover` and `create_upload` lost their clean-up `try/except`. `UPLOADS_DIR` is gone.
+- **The website:** `website.py` serves it when `SITE_DIR` is set. It answers GET and HEAD:
+  - `/assets/*` is cached for a year;
+  - everything else gets `no-cache`;
+  - any other page address gets `index.html`;
+  - unknown `/api/...` addresses get a JSON 404;
+  - `..` can't escape the folder.
+- **Limits (`limits.py`):**
+  - `AttemptLimiter`, a sliding window in memory: 5 wrong passwords per address + account, and 50 per address, in 15 minutes. The answer is a 429 with `Retry-After`, checked before the password hash.
+  - `client_ip()` reads the `TRUSTED_PROXIES`-th address from the end of `X-Forwarded-For`. Sources disagree on whether Cloud Run's hop count is 1 or 2. If the guess is wrong, the limit degrades to per account (the 50 per address then counts the whole site), and DEPLOY.md shows how to check the logged address.
+  - `RequestSizeLimit` refuses a `Content-Length` over 26 MB unread (413).
+  - `SafetyHeaders`: `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`.
+- **Settings:** `DB_URL` may start `postgresql://` or `postgres://` (Neon's form); `+psycopg` is added. The engine uses `pool_pre_ping=True`.
+- **Docker:**
+  - A root `Dockerfile` in two stages: `node:22-slim` builds the site, then `python:3.13-slim` with uv 0.13.8, `--no-dev`.
+  - The meaning model is baked in, `chmod a+rX`, with `HF_HUB_OFFLINE=1`. It runs as user `shelf`, which has a home folder.
+  - `backend/start.sh` runs `alembic upgrade head`, then `exec uvicorn … --port ${PORT:-8080} --proxy-headers`.
+  - `.dockerignore` and `.gcloudignore` keep out `.env*`, `node_modules`, uploads, models and tests.
+  - The image is 932 MB, or 341 MB compressed.
+- **CI:** `.github/workflows/checks.yml` runs:
+  - the API: ruff and pytest against `pgvector/pgvector:0.8.7-pg17`, Neon's versions;
+  - the website: oxlint and the build;
+  - `docker build`.
+  - The actions are pinned to checkout v7, setup-node v7 and setup-uv v10. actionlint is clean.
+- **Admin commands from the Mac:** `uv run --env-file .env.cloud …` (its `DB_URL` wins over `.env`). Git ignores `.env.*`, except `.env.example`.
+
+### What has to change, and why
+| Today, on your Mac | Online | So |
+|---|---|---|
+| Covers and EPUBs are files in `backend/uploads/` | Cloud Run's disk is wiped whenever an instance stops, and two instances don't share one | Files move into the database (a `stored_file` table), saved in the same commit as the row that points at them |
+| Two servers: Vite (5173) passes `/api` on to FastAPI (8000) | One service, one address | FastAPI also serves the built website, and sends `index.html` for any page address that isn't `/api/...` |
+| Only you use it | Anyone can reach it | Login attempts are limited, too-big requests are refused early, the cookie is `Secure`, and the real visitor's IP comes from the proxy headers |
+| `uv run fastapi dev` | A container image | A `Dockerfile`: Node builds the website, Python runs the API, the meaning model is baked in |
+| Homebrew PostgreSQL 15 | Neon's free Postgres (1 GB, pgvector 0.8, sleeps after 5 idle minutes) | `pool_pre_ping=True`, so a connection Neon closed while asleep is replaced, not used |
+| You run the tests | GitHub runs them on every push | A GitHub Actions workflow, with a pgvector Postgres service |
+
+### Decisions
+| Topic | Choice | Why |
+|---|---|---|
+| Hosting | Cloud Run (the user's choice): one service, `--max-instances 1`, `--memory 1Gi`, scale to zero | Wakes in seconds. The free monthly allowance covers a student project. One instance keeps costs capped, and the in-memory login limit exact |
+| Database | Neon free plan, in the region closest to the Cloud Run region | No card. 1 GB is plenty: a cover is about 20 KB |
+| Files | Covers and EPUBs as `bytea` rows in `stored_file`. The old `UPLOADS_DIR` setting goes away. `admin import-files` copies the files already in `backend/uploads/` into the database once | Needs no other service and no card. A file and its row are committed together, so the clean-up code for half-saved uploads disappears |
+| Website | Built into the same image. `SITE_DIR` points at it; hashed files under `/assets/` are cached for a year, `index.html` never | One address: no CORS, and the login cookie stays first-party |
+| Migrations | The container runs `alembic upgrade head` before starting the server | Can't be forgotten. It takes about a second when there's nothing to do |
+| Admin commands | Run from the Mac, with `uv run --env-file .env.cloud …` pointing `DB_URL` at Neon | Cloud Run has no shell. `prepare` needs the meaning model and Claude anyway, and the Mac has both |
+| Secrets | `DB_URL`, `JWT_SECRET` and (optional) `ANTHROPIC_API_KEY` in Google Secret Manager, given to the service as environment variables. Never in the image, never in git | `.dockerignore` keeps `.env` out of the image |
+| Memory | Measured: 228 MB after start, 332 MB after the meaning model answers once, 489 MB while embedding 32 passages (only `prepare`, run on the Mac) | 1 GiB leaves room |
+| Costs | A budget alert in Google Cloud, and an Artifact Registry clean-up policy that keeps only the newest images | The image is bigger than the free 0.5 GB of image storage, so a few cents a month at most |
+| Checks | GitHub Actions: ruff, pytest (Postgres with pgvector as a service), oxlint, the website build, and a Docker build | Free for this repo. Cloud Run deploys only what passed |
+
+### Lessons
+| # | Lesson | You build | New ideas |
+|---|---|---|---|
+| **Part 1 · Ready for the internet** (on your Mac, free, no card) |||
+| D1 | What changes when a site goes online; covers in the database | `stored_file` table and migration, `files.py`, covers saved, served and deleted through it, tests | Servers, statelessness, ephemeral disks, `bytea`, one commit for a file and its row |
+| D2 | EPUBs in the database, and moving your old files | EPUB uploads through `files.py`, `admin import-files`, the `UPLOADS_DIR` setting removed | Data that outlives code, one-off commands |
+| D3 | One address: the API serves the website | `SITE_DIR`, `/assets` with long caching, `index.html` for every page address, tests with a tiny fake site | Single-page apps and deep links, cache headers, same origin |
+| D4 | Safe on the open internet | A login limit (429 with `Retry-After`), a request-size limit (413), proxy headers, `COOKIE_SECURE`, tests | Brute force, reverse proxies, `X-Forwarded-For` |
+| D5 | Docker: put Shelf in a box | `Dockerfile` (multi-stage), `.dockerignore`, `start.sh`; run it with OrbStack against your Mac's database, and watch its memory | Images, layers, containers, ports, build vs run |
+| D6 | A database in the cloud | A Neon project with pgvector, `pool_pre_ping`, `.env.cloud`; migrations, seed, `make-admin` and `publish-epub` from your Mac; the container pointed at Neon | Managed databases, SSL, scale to zero, connection strings as secrets |
+| D7 | Checks on every push | `.github/workflows/checks.yml`: backend, website, Docker build | Continuous integration, service containers |
+| **Part 2 · On Google Cloud** (needs a card) |||
+| D8 | A Google Cloud project | Billing account, a budget alert, the `gcloud` CLI, APIs switched on, a region | Projects, billing, IAM, free tiers |
+| D9 | Secrets and the first deploy | Secret Manager entries, `gcloud run deploy --source .`, logs, the `run.app` address, smoke tests | Revisions, cold starts, environment vs secrets |
+| D10 | Deploy on every push, and finish | Continuous deployment from GitHub, the image clean-up policy, README "Deploying", cost check | Continuous delivery, rollbacks |
+
+### Checks at the end
+- ✅ `pytest` (308 tests), `ruff`, `oxlint` and the build pass on the Mac. All 305 API tests pass against PostgreSQL 17 + pgvector 0.8.7 as well. GitHub's run waits for a push.
+- ✅ The container, run with OrbStack against the Mac's database:
+  - it migrates, then serves the site; `/api/health` answers;
+  - deep links and `/assets` caching work;
+  - an imported cover is served;
+  - a 28 MB upload gets 413, and the 6th wrong password gets 429;
+  - the library and a book page render in headless Chrome;
+  - it uses about 150 MB at rest;
+  - the meaning model loads with no network, as user `shelf`.
+- Each new guard was broken on purpose (commit inside `save_file`, the old cover not deleted, no `is_relative_to`, the leftmost `X-Forwarded-For`), and a test failed every time.
+- Online: sign up and log in over https (the cookie is `Secure`); a cover uploaded before a redeploy is still there after it; a deep link like `/books/moby-dick/read/3` opens; the sixth wrong password in a row gets 429.
+- The billing page shows no charges beyond a few cents.
+
 ## Later phases (after Accounts, each its own lesson series)
 1. **Accounts:** now Phase 2, above.
 2. **Publisher covers:** now Phase 6, above.
 3. **Bookshelf:** now Phase 4, above.
 4. **Connect the frontend:** now Phase 3, above.
-5. **Deploy:** production Postgres, CORS if the frontend and backend live on different domains, rate-limiting login. Covers need storage that survives a redeploy (a persistent disk, or object storage like S3 or R2, with `coverUrl` pointing there), and the web server in front should refuse request bodies over about 6 MB, because FastAPI reads a whole upload before `covers.py` can check its size.
+5. **Deploy:** now Phase 9, above. The first notes: production Postgres, CORS if the frontend and backend live on different domains, rate-limiting login. Covers need storage that survives a redeploy (a persistent disk, or object storage like S3 or R2, with `coverUrl` pointing there), and the web server in front should refuse request bodies over about 6 MB, because FastAPI reads a whole upload before `covers.py` can check its size.
 
 ## Verification (end of v1)
 - `cd backend && uv run fastapi dev src/backend/main.py`, then `curl localhost:8000/api/health` → `{"status":"ok","database":"ok"}`. `/docs` lists all 4 endpoints.
